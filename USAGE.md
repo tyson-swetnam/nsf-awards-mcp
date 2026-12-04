@@ -198,7 +198,7 @@ Paging hint (`content[1]`):
 Showing 25 of 981 matching awards (offset 0). More results are available: call again with offset=25.
 ```
 
-When the count is capped the total reads `10000+` and the hint adds "The NSF API caps counts and paging at 10,000; narrow the search to reach the rest."
+When the count is capped the total reads `10000+` and the hint adds "The NSF API caps counts and paging at 10,000; narrow the search to reach the rest." A page that would reach past record 10,000 is shortened to end there (e.g. `offset: 9990` returns the last 10 records), because the API answers such requests with an error and no records.
 
 ### Summary records
 
