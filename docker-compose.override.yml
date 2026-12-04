@@ -16,6 +16,8 @@ services:
     # Development environment
     environment:
       - NODE_ENV=development
+      - MCP_TRANSPORT=http
+      - HOST=0.0.0.0
       - LOG_LEVEL=debug
       - DEBUG=*
 

@@ -1,0 +1,81 @@
+{
+  "response": {
+    "award": [
+      {
+        "abstractText": "Local patterns of community changes are often embedded within              larger regional scale processes. Interpretation of changes at the               local scale are thus a function of regional level changes. Climatic             fluctuation and land use practices                                              are two regional level processes that affect local dynamics of                  fores",
+        "activeAwd": "false",
+        "agency": "NSF",
+        "awardAgencyCode": "4900",
+        "awardee": "UNIVERSITY OF ARIZONA",
+        "awardeeAddress": "845 N PARK AVE RM 538",
+        "awardeeCity": "TUCSON",
+        "awardeeCountryCode": "US",
+        "awardeeDistrict": "07",
+        "awardeeDistrictCode": "AZ07",
+        "awardeeName": "University of Arizona",
+        "awardeePhone": "5206266000",
+        "awardeeStateCode": "AZ",
+        "awardeeZipCode": "85721",
+        "cfdaNumber": "47.074",
+        "date": "07/10/1993",
+        "dirAbbr": "BIO",
+        "divAbbr": "DEB",
+        "estimatedTotalAmt": "15000",
+        "expDate": "12/31/1994",
+        "fundAgencyCode": "4900",
+        "fundProgramName": "POP & COMMUNITY ECOL PROG, Geography and Spatial Sciences, CENTRAL & EASTERN EUROPE PROGR",
+        "fundsObligated": [
+          "FY 1993 = $15,000.00"
+        ],
+        "fundsObligatedAmt": "15000",
+        "histAwd": "false",
+        "id": "9307607",
+        "initAmendmentDate": "07/10/1993",
+        "latestAmendmentDate": "07/10/1993",
+        "managingPec": "118200",
+        "orgCodeDir": "08000000",
+        "orgCodeDiv": "08010000",
+        "orgLongName": "Directorate for Biological Sciences",
+        "orgLongName2": "Division Of Environmental Biology",
+        "orgUrl": "http://www.nsf.gov/div/index.jsp?div=DEB",
+        "parentUeiNumber": "NKJGJQYQJKR3",
+        "pdPIName": "Thomas W Swetnam",
+        "perfAddress": "845 N PARK AVE RM 538",
+        "perfCity": "TUCSON",
+        "perfCountryCode": "US",
+        "perfDistrict": "07",
+        "perfDistrictCode": "AZ07",
+        "perfLocation": "University of Arizona",
+        "perfStateCode": "AZ",
+        "perfZipCode": "85721",
+        "pi": [
+          "Thomas W Swetnam tswetnam@ltrr.arizona.edu"
+        ],
+        "piEmail": "tswetnam@ltrr.arizona.edu",
+        "piFirstName": "Thomas",
+        "piId": "000208939",
+        "piLastName": "Swetnam",
+        "piMiddeInitial": "W",
+        "poEmail": "",
+        "poName": "Scott L. Collins",
+        "poPhone": "",
+        "primaryProgram": [
+          "app-0193"
+        ],
+        "progEleCode": "118200, 135200, 597900",
+        "program": "GLOBAL CHANGE, US/USSR ACTIVITIES",
+        "progRefCode": "1577, 5939",
+        "publicAccessMandate": "0",
+        "startDate": "07/15/1993",
+        "title": "Paleofire and Climate History in Siberia",
+        "transType": "Standard Grant",
+        "ueiNumber": "ED44Y3W6P7B9"
+      }
+    ],
+    "metadata": {
+      "offset": 0,
+      "rpp": 25,
+      "totalCount": 1
+    }
+  }
+}

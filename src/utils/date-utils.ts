@@ -20,18 +20,27 @@ export function isValidNSFDateFormat(dateString: string): boolean {
 }
 
 /**
- * Converts a Date object or ISO string to NSF date format (mm/dd/yyyy)
+ * Converts a Date, timestamp or date string to NSF date format (mm/dd/yyyy).
+ *
+ * Timestamps and ISO strings with an explicit zone (e.g. "2024-01-15T00:00:00Z")
+ * name an instant, so their UTC calendar day is used; otherwise the result
+ * would depend on the server's time zone. Date objects and zone-less strings
+ * use the local calendar day.
  */
-export function toNSFDateFormat(date: Date | string): string {
-  const dateObj = typeof date === 'string' ? new Date(date) : date;
+export function toNSFDateFormat(date: Date | string | number): string {
+  const dateObj = date instanceof Date ? date : new Date(date);
 
   if (isNaN(dateObj.getTime())) {
     throw new Error(`Invalid date: ${String(date)}`);
   }
 
-  const month = String(dateObj.getMonth() + 1).padStart(2, '0');
-  const day = String(dateObj.getDate()).padStart(2, '0');
-  const year = dateObj.getFullYear();
+  const utc =
+    typeof date === 'number' ||
+    (typeof date === 'string' && /T.*(Z|[+-]\d{2}:?\d{2})$/i.test(date.trim()));
+
+  const month = String((utc ? dateObj.getUTCMonth() : dateObj.getMonth()) + 1).padStart(2, '0');
+  const day = String(utc ? dateObj.getUTCDate() : dateObj.getDate()).padStart(2, '0');
+  const year = utc ? dateObj.getUTCFullYear() : dateObj.getFullYear();
 
   return `${month}/${day}/${year}`;
 }
@@ -49,49 +58,51 @@ export function parseNSFDate(dateString: string): Date {
 }
 
 /**
- * Formats a date string from various formats to NSF format
- * Handles ISO 8601, Unix timestamps, and various string formats
+ * Normalizes dates to NSF format (mm/dd/yyyy). Accepts mm/dd/yyyy (or m/d/yyyy),
+ * yyyy-mm-dd, ISO 8601 date-times, timestamps and Date objects. Returns
+ * undefined for anything else, and for impossible dates (2020-02-30,
+ * 13/01/2020): never a rolled-over date.
+ *
+ * Calendar strings are formatted as written, so the result never depends on
+ * the server's time zone. A date-time with an explicit zone names an instant
+ * and yields its UTC day; a zone-less date-time yields the date as written.
  */
 export function normalizeToNSFDate(dateInput: string | number | Date): string | undefined {
-  if (!dateInput) {
+  if (dateInput === undefined || dateInput === null || dateInput === '') {
     return undefined;
   }
 
   try {
-    // If already in NSF format, validate and return
-    if (typeof dateInput === 'string' && isValidNSFDateFormat(dateInput)) {
-      return dateInput;
+    if (typeof dateInput === 'number' || dateInput instanceof Date) {
+      return toNSFDateFormat(dateInput);
+    }
+    if (typeof dateInput !== 'string') {
+      return undefined;
     }
 
-    let date: Date;
+    const value = dateInput.trim();
 
-    if (dateInput instanceof Date) {
-      date = dateInput;
-    } else if (typeof dateInput === 'number') {
-      // Assume Unix timestamp
-      date = new Date(dateInput);
-    } else if (typeof dateInput === 'string') {
-      // Try to parse various date formats
-      date = new Date(dateInput);
-
-      // Handle yyyy-mm-dd format specifically
-      if (dateInput.match(/^\d{4}-\d{2}-\d{2}$/)) {
-        const [year, month, day] = dateInput.split('-').map(Number);
-        date = new Date(year, month - 1, day);
-        // Reject out-of-range parts instead of letting 2020-13-45 roll over
-        if (date.getMonth() !== month - 1 || date.getDate() !== day) {
-          return undefined;
-        }
-      }
-    } else {
-      throw new Error('Invalid date input type');
+    const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
+    if (us) {
+      const candidate = `${us[1].padStart(2, '0')}/${us[2].padStart(2, '0')}/${us[3]}`;
+      return isValidNSFDateFormat(candidate) ? candidate : undefined;
     }
 
-    if (isNaN(date.getTime())) {
-      throw new Error('Invalid date value');
+    const iso =
+      /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?)?$/i.exec(
+        value
+      );
+    if (!iso) {
+      return undefined;
     }
-
-    return toNSFDateFormat(date);
+    const calendarDay = `${iso[2]}/${iso[3]}/${iso[1]}`;
+    if (!isValidNSFDateFormat(calendarDay)) {
+      return undefined;
+    }
+    if (iso[4] && iso[5]) {
+      return toNSFDateFormat(value);
+    }
+    return calendarDay;
   } catch {
     return undefined;
   }

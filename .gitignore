@@ -71,4 +71,8 @@ Desktop.ini
 *.tsbuildinfo
 
 # MCP specific
-mcp-config.json.locallive-probe/
+mcp-config.json.local
+
+# Raw API probe output (scripts/probe-nsf-api.sh)
+live-probe/
+

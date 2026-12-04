@@ -1,0 +1,102 @@
+{
+  "response": {
+    "award": [
+      {
+        "abstractText": "As global climates change, large wildfires have become regular features of national and international news.  These fires are newsworthy because they affect the lives and livelihoods of thousands of people and because the types of fire are so different than in the recent history of these places.  Certain types of fire are necessary to sustain key structures and functions of many environments around",
+        "activeAwd": "false",
+        "agency": "NSF",
+        "awardAgencyCode": "4900",
+        "awardee": "UNIVERSITY OF ARIZONA",
+        "awardeeAddress": "845 N PARK AVE RM 538",
+        "awardeeCity": "TUCSON",
+        "awardeeCountryCode": "US",
+        "awardeeDistrict": "07",
+        "awardeeDistrictCode": "AZ07",
+        "awardeeName": "University of Arizona",
+        "awardeePhone": "5206266000",
+        "awardeeStateCode": "AZ",
+        "awardeeZipCode": "85721",
+        "cfdaNumber": "47.050",
+        "coPDPI": [
+          "Robert Keane rkeane@fs.fed.us",
+          "T J Ferguson tjf@email.arizona.edu",
+          "Matthew J Liebmann liebmann@fas.harvard.edu",
+          "Christopher I Roos croos@smu.edu"
+        ],
+        "date": "08/16/2011",
+        "dirAbbr": "GEO",
+        "divAbbr": "GEO",
+        "estimatedTotalAmt": "1498027",
+        "expDate": "02/29/2016",
+        "fundAgencyCode": "4900",
+        "fundProgramName": "DYN COUPLED NATURAL-HUMAN",
+        "fundsObligated": [
+          "FY 2011 = $1,498,027.00"
+        ],
+        "fundsObligatedAmt": "1498027",
+        "histAwd": "false",
+        "id": "1114898",
+        "initAmendmentDate": "08/16/2011",
+        "jrnl": [
+          {
+            "artPageNum": "E696",
+            "artTitl": "Native American Depopulation, Reforestation, and Fire Regimes in the Southwest U.S., 1492-1900 C.E.",
+            "auth": "Matthew J. Liebmann, Joshua Farella, Christopher I. Roos, Adam Stack, Sarah Martini, and Thomas W. Swetnam",
+            "dgtlObjId": "10.1073/pnas.1521744113",
+            "jrnlTitl": "Proceedings of the National Academy of Sciences",
+            "jrnlVol": "113",
+            "jrnlYr": "2016"
+          }
+        ],
+        "latestAmendmentDate": "08/16/2011",
+        "managingPec": "169100",
+        "orgCodeDir": "06000000",
+        "orgCodeDiv": "06000000",
+        "orgLongName": "Directorate for Geosciences",
+        "orgLongName2": "Directorate for Geosciences",
+        "orgUrl": "http://www.nsf.gov/dir/index.jsp?org=GEO",
+        "parentUeiNumber": "NKJGJQYQJKR3",
+        "pdPIName": "Thomas W Swetnam",
+        "perfAddress": "845 N PARK AVE RM 538",
+        "perfCity": "TUCSON",
+        "perfCountryCode": "US",
+        "perfDistrict": "07",
+        "perfDistrictCode": "AZ07",
+        "perfLocation": "University of Arizona",
+        "perfStateCode": "AZ",
+        "perfZipCode": "85721",
+        "pi": [
+          "Thomas W Swetnam tswetnam@ltrr.arizona.edu"
+        ],
+        "piEmail": "tswetnam@ltrr.arizona.edu",
+        "piFirstName": "Thomas",
+        "piId": "000208939",
+        "piLastName": "Swetnam",
+        "piMiddeInitial": "W",
+        "poEmail": "",
+        "poName": "Sarah Ruth",
+        "poPhone": "",
+        "primaryProgram": [
+          "01001112DB NSF RESEARCH & RELATED ACTIVIT"
+        ],
+        "progEleCode": "169100",
+        "program": "BE: DYN COUPLED NATURAL-HUMAN, BIODIVERSITY AND ECOSYSTEM DYNAMICS, RESOURCE USE AND MANAGEMENT, HUMAN DIMENSIONS OF GLOBAL CHANGE, ENVIRONMENT AND GLOBAL CHANGE",
+        "progRefCode": "1691, 9169, 9186, 9278, EGCH",
+        "projectOutComesReport": "<div class=\"porColContainerWBG\">\n<div class=\"porContentCol\"><p>In the past half century many thousands of homes have been built within North American forests dominated by ponderosa pine (Pinus ponderosa) trees. These forests and communities are now extremely vulnerable to large, severe fires during droughts as a consequence of fire exclusion and other land use practices. Through a historical case study, this project tests alternative hypotheses of how human activities at the Wildland Urban Interface affect the response of fire adapted pine forests to climate change and conversely, how humans r</p></div>",
+        "publicAccessMandate": "0",
+        "publicationResearch": [
+          "Proceedings of the National Academy of Sciences~2016~113~Matthew J. Liebmann, Joshua Farella, Christopher I. Roos, Adam Stack, Sarah Martini, and Thomas W. Swetnam~10.1073/pnas.1521744113~E696~Native American Depopulation, Reforestation, and Fire Regimes in the Southwest U.S., 1492-1900 C.E.~2016-05-29 15:50:32.26"
+        ],
+        "startDate": "09/01/2011",
+        "title": "CNH: Long-Term Vulnerability and Resilience of Coupled Human-Natural Ecosystems to Fire Regime and Climate Changes at an Ancient Wildland Urban Interface",
+        "transType": "Standard Grant",
+        "ueiNumber": "ED44Y3W6P7B9"
+      }
+    ],
+    "metadata": {
+      "offset": 0,
+      "rpp": 25,
+      "totalCount": 1
+    }
+  }
+}

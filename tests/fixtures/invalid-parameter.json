@@ -1,0 +1,11 @@
+{
+  "response": {
+    "serviceNotification": [
+      {
+        "notificationCode": "AwardAPI-002",
+        "notificationMessage": "Invalid parameter(s) sent in the request. Invalid Parameter(s) {awardeeOrganization}",
+        "notificationType": "ERROR"
+      }
+    ]
+  }
+}

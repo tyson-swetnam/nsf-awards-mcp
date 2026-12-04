@@ -1,76 +1,34 @@
 /**
- * MCP tool: get_project_outcomes
- * Fetch project outcomes for an award
+ * MCP tool: get_project_outcomes. The public Project Outcomes Report a PI
+ * files after an award ends.
  */
 
-import { GetProjectOutcomesSchema, ToolResponse } from '../types/mcp-tools.types.js';
-import { NSFProjectOutcome } from '../types/nsf-api.types.js';
+import { GetProjectOutcomesSchema, ProjectOutcomesOutputSchema } from '../types/mcp-tools.types.js';
 import { nsfApiClient } from '../client/nsf-api-client.js';
-import { logger } from '../utils/logger.js';
+import { NotFoundError, type ToolDefinition } from './shared.js';
 
-/**
- * Get Project Outcomes Tool
- */
-export const getProjectOutcomesTool = {
+export const getProjectOutcomesTool: ToolDefinition<
+  typeof GetProjectOutcomesSchema,
+  typeof ProjectOutcomesOutputSchema
+> = {
   name: 'get_project_outcomes',
-  title: 'Get NSF Project Outcomes',
+  title: 'Get NSF Project Outcomes Report',
   description:
-    'Get the Project Outcomes Report (the public summary of results a PI files after an award ends) for a specific NSF award',
+    'Get the Project Outcomes Report (the public summary of results a PI files after an award ends) for one NSF award, as plain text. ' +
+    'Only completed awards from roughly 2010 on have one; search results show hasOutcomesReport.',
   inputSchema: GetProjectOutcomesSchema,
-  handler: async (input: unknown): Promise<ToolResponse<NSFProjectOutcome>> => {
-    const startTime = Date.now();
-
-    try {
-      // Validate input
-      const validatedInput = GetProjectOutcomesSchema.parse(input);
-
-      logger.info('Executing get_project_outcomes', { awardId: validatedInput.awardId });
-
-      // Fetch project outcomes
-      const outcomes = await nsfApiClient.getProjectOutcomes(validatedInput.awardId);
-
-      if (!outcomes) {
-        logger.warn('Project outcomes not found', { awardId: validatedInput.awardId });
-
-        return {
-          success: false,
-          error: {
-            code: 'OUTCOMES_NOT_FOUND',
-            message: `No project outcomes found for award ID: ${validatedInput.awardId}. This may be because the project has not yet submitted outcomes or the award is too recent.`
-          }
-        };
-      }
-
-      const executionTime = Date.now() - startTime;
-
-      logger.info('get_project_outcomes completed', {
-        awardId: validatedInput.awardId,
-        reportLength: outcomes.outcomesReport.length,
-        executionTime
-      });
-
-      return {
-        success: true,
-        data: outcomes,
-        metadata: {
-          executionTime,
-          totalResults: 1,
-          offset: 0,
-          limit: 1,
-          hasMore: false
-        }
-      };
-    } catch (error) {
-      logger.error('get_project_outcomes failed', { error });
-
-      return {
-        success: false,
-        error: {
-          code: 'GET_OUTCOMES_FAILED',
-          message: error instanceof Error ? error.message : 'Unknown error occurred',
-          details: error
-        }
-      };
+  outputSchema: ProjectOutcomesOutputSchema,
+  handler: async (input, ctx) => {
+    const outcomes = await nsfApiClient.getProjectOutcomes(input.awardId, { signal: ctx?.signal });
+    if (!outcomes) {
+      throw new NotFoundError(
+        `No Project Outcomes Report for award ${input.awardId}: the award does not exist, is still active, or predates outcome reports`
+      );
     }
+    if (!input.includeHtml) {
+      const { outcomesReportHtml: _html, ...text } = outcomes;
+      return text;
+    }
+    return outcomes;
   }
 };

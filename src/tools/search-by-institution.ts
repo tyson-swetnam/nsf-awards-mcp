@@ -1,86 +1,46 @@
 /**
- * MCP tool: search_by_institution
- * Institution-specific award searches
+ * MCP tool: search_by_institution. Awards made to one institution.
  */
 
-import { SearchByInstitutionSchema, ToolResponse } from '../types/mcp-tools.types.js';
-import { NSFAward, NSFSearchParams } from '../types/nsf-api.types.js';
+import { SearchByInstitutionSchema, SearchOutputSchema } from '../types/mcp-tools.types.js';
 import { nsfApiClient } from '../client/nsf-api-client.js';
-import { logger } from '../utils/logger.js';
+import { buildSearchOutput, statusParams, type ToolDefinition } from './shared.js';
 
-/**
- * Search by Institution Tool
- */
-export const searchByInstitutionTool = {
+export const searchByInstitutionTool: ToolDefinition<
+  typeof SearchByInstitutionSchema,
+  typeof SearchOutputSchema
+> = {
   name: 'search_by_institution',
   title: 'Search NSF Awards by Institution',
-  description: 'Search NSF awards by institution name with optional filters',
+  description:
+    'List NSF awards made to an institution (awardee name matched as a phrase), optionally narrowed by state, city, dates, amount and status. ' +
+    'Returns up to 25 compact summaries per call plus per-page counts by program; page with offset/nextOffset.',
   inputSchema: SearchByInstitutionSchema,
-  handler: async (input: unknown): Promise<ToolResponse<NSFAward[]>> => {
-    const startTime = Date.now();
-
-    try {
-      // Validate input
-      const validatedInput = SearchByInstitutionSchema.parse(input);
-
-      logger.info('Executing search_by_institution', {
-        institution: validatedInput.institutionName,
-        stateCode: validatedInput.stateCode
-      });
-
-      // Build search parameters
-      const searchParams: Partial<NSFSearchParams> = {
-        awardeeStateCode: validatedInput.stateCode,
-        startDateStart: validatedInput.startDateFrom,
-        startDateEnd: validatedInput.startDateTo,
-        offset: validatedInput.offset || 0,
-        rpp: validatedInput.limit
-      };
-
-      // Execute search
-      const result = await nsfApiClient.searchByInstitution(
-        validatedInput.institutionName,
-        searchParams
-      );
-
-      const executionTime = Date.now() - startTime;
-
-      // Group awards by program if there are results
-      const programDistribution: Record<string, number> = {};
-      result.awards.forEach((award) => {
-        const program = award.fundProgramName || award.primaryProgram || 'Unknown';
-        programDistribution[program] = (programDistribution[program] || 0) + 1;
-      });
-
-      logger.info('search_by_institution completed', {
-        institution: validatedInput.institutionName,
-        resultCount: result.awards.length,
-        programCount: Object.keys(programDistribution).length,
-        executionTime
-      });
-
-      return {
-        success: true,
-        data: result.awards,
-        metadata: {
-          totalResults: result.totalResults,
-          offset: validatedInput.offset || 0,
-          limit: validatedInput.limit,
-          hasMore: result.hasMore,
-          executionTime
-        }
-      };
-    } catch (error) {
-      logger.error('search_by_institution failed', { error });
-
-      return {
-        success: false,
-        error: {
-          code: 'INSTITUTION_SEARCH_FAILED',
-          message: error instanceof Error ? error.message : 'Unknown error occurred',
-          details: error
-        }
-      };
-    }
+  outputSchema: SearchOutputSchema,
+  handler: async (input, ctx) => {
+    const result = await nsfApiClient.searchAwards(
+      {
+        awardeeName: input.institutionName,
+        awardeeStateCode: input.stateCode,
+        awardeeCity: input.city,
+        startDateStart: input.startDateFrom,
+        startDateEnd: input.startDateTo,
+        expDateStart: input.expDateFrom,
+        expDateEnd: input.expDateTo,
+        estimatedTotalAmtFrom: input.estimatedTotalAmtFrom,
+        estimatedTotalAmtTo: input.estimatedTotalAmtTo,
+        ...statusParams(input.status),
+        offset: input.offset,
+        rpp: input.limit
+      },
+      { signal: ctx?.signal }
+    );
+    return buildSearchOutput({
+      ...result,
+      offset: input.offset,
+      limit: input.limit,
+      detail: input.detail,
+      printFields: input.printFields
+    });
   }
 };
