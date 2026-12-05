@@ -95,7 +95,7 @@ The client's `searchAwards` returns `{ awards, totalResults, hasMore }`:[^api-cl
 | [search_by_institution](../tools/search-by-institution.md) | One page per call, with `institutionName` sent as `awardeeName`. |
 | [search_by_pi](../tools/search-by-pi.md) | One page per call with `piFirstName` and `piLastName`. With `includeCoPIs`, it makes two full searches through `searchAllPages`: one by PI name and one by `coPDPI`. It then merges, filters and pages them locally.[^pi-tool] |
 
-`searchAllPages` fetches a first page of 25 records to learn the total. It refuses searches with more than 250 matches. Otherwise it fetches the remainder in one large page, and caches the merged result for 5 minutes. The API serves pages larger than 25 when asked (`rpp=250` returned 250 records, verified 2026-12-04), so the remainder usually takes one request.[^api-behaviour] See [Paging and limits](paging-and-limits.md#fetching-a-whole-search) and [NSF API client](../architecture/nsf-api-client.md).
+`searchAllPages` fetches a first page of 25 records to learn the total. It refuses searches with more than 250 matches. Otherwise it fetches the remainder in one large page, and caches that full result set for 5 minutes (`search_by_pi` merges two of them, the PI side and the Co-PI side). The API serves pages larger than 25 when asked (`rpp=250` returned 250 records, verified 2026-12-04), so the remainder usually takes one request.[^api-behaviour] See [Paging and limits](paging-and-limits.md#fetching-a-whole-search) and [NSF API client](../architecture/nsf-api-client.md).
 
 ## Failures and retries
 
@@ -108,14 +108,14 @@ The client's `searchAwards` returns `{ awards, totalResults, hasMore }`:[^api-cl
 | Client cancels the tool call | Not retried. Throws `NSF API search was cancelled`. |
 | Body that is neither JSON nor XML, or empty | Throws `Failed to parse NSF API response`. |
 
-The values above come from the client constructor and `toError`.[^api-client] The tools turn every thrown error into an `isError` tool result. See [Errors](../reference/errors.md) and [Configuration](../reference/configuration.md).
+The retry and timeout settings come from the client constructor. The messages come from `toError`, `assertNoServiceError` and `parseResponse`.[^api-client] The tools turn every thrown error into an `isError` tool result. See [Errors](../reference/errors.md) and [Configuration](../reference/configuration.md).
 
 ## Live verification
 
 This project checks the endpoint in two ways:
 
 - CLAUDE.md records the behaviour that was verified against the live API between 2026-10-11 and 2026-12-04. That record covers parameter names, quoting, status flags, ordering, the 10,000 cap and AwardAPI-004.[^api-behaviour]
-- The live suite `tests/live/api.live.test.ts` runs weekly in the "Live NSF API" workflow, and on demand. It checks each filter against the unfiltered `keyword=wildfire` baseline: the filtered total must be smaller than the baseline, and every returned record must satisfy the filter. It never asserts exact counts.[^live-api-tests][^live-workflow]
+- The live suite `tests/live/api.live.test.ts` runs weekly in the "Live NSF API" workflow, and on demand. It checks most filters against the unfiltered `keyword=wildfire` baseline: the filtered total must be smaller than the baseline, and every returned record must satisfy the filter. A few tests work differently. Every wildfire awardee is in the US, so `awardeeCountryCode=US` is checked only record by record. For both country codes, the suite also searches for `CA` with no keyword and checks that total against the 10,000 cap instead of the baseline. `id` must return exactly the one record. The PI and Co-PI name tests search without a keyword and compare a full name with a last name alone. Apart from the single-record `id` test, it never asserts exact counts.[^live-api-tests][^live-workflow]
 
 [scripts/probe-nsf-api.sh](https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/scripts/probe-nsf-api.sh) sends raw `curl` probes of each parameter. For each request it prints the HTTP status, `totalCount`, the number of records and the first award id. An ignored parameter returns the same total as the unfiltered baseline.[^probe-script]
 

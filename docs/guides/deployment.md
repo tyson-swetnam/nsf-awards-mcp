@@ -62,7 +62,7 @@ sources:
 
 The repository ships a Dockerfile, two Docker Compose files, and templates under `deployment/` for Google Cloud Run, nginx, systemd and AWS CloudFormation.[^install-guide] This guide describes what each one does and what you must change before you use it.
 
-The most important fact for every remote deployment: **the server speaks stdio unless it is told to use HTTP.** The image's default command is `node build/index.js`, and the server switches to HTTP only with `--http` or `MCP_TRANSPORT=http`.[^dockerfile] [^entry-point] Every deployment that is reached by URL, probed on `/health`, or put behind a load balancer or nginx must set `MCP_TRANSPORT=http`. Some of the shipped templates do not set it (see the caveats in each section).
+The most important fact for every remote deployment: **the server speaks stdio unless it is told to use HTTP.** The image's default command is `node build/index.js`, and the server switches to HTTP only with `--http` or `MCP_TRANSPORT=http`.[^dockerfile] [^entry-point] Every deployment that is reached by URL, probed on `/health`, or put behind a load balancer or nginx must set `MCP_TRANSPORT=http`. The shipped templates all set it.
 
 ## Checklist for a remote deployment
 
@@ -102,7 +102,7 @@ The runtime image:[^dockerfile]
 | Logs | `/app/logs`, owned by `nsf`. With `NODE_ENV=production` the server writes `logs/error.log` and `logs/combined.log` there, in addition to stderr.[^logger] |
 | Health check | None in the image, because the default command speaks stdio and has nothing to probe. HTTP deployments probe `/health`. |
 
-The image labels say `version="1.1.0"` and point at `https://github.com/user/nsf-awards-mcp`. They are static and are not the package version (2.0.0 in `package.json`).[^dockerfile] [^package-json] The developer guide says these static labels must be bumped by hand.[^development-guide] The build arguments `BUILD_DATE`, `VCS_REF` and `VERSION` fill the OCI `created`, `revision` and `version` labels.[^dockerfile]
+In a local `docker build`, the image labels say `version="1.1.0"` and point at `https://github.com/user/nsf-awards-mcp`. They are static and are not the package version (2.0.0 in `package.json`).[^dockerfile] [^package-json] Images built by CI get correct OCI `source` and `version` labels from `docker/metadata-action`, which override the Dockerfile's; the bare `version="1.1.0"` label stays.[^ci-workflow] The developer guide says these static labels must be bumped by hand.[^development-guide] The build arguments `BUILD_DATE`, `VCS_REF` and `VERSION` fill the OCI `created`, `revision` and `version` labels.[^dockerfile]
 
 ### Run over stdio
 
@@ -158,6 +158,8 @@ docker compose up                                     # development (with the ov
 docker compose --profile dev up nsf-awards-mcp-dev    # separate dev service on port 3001
 ```
 
+Caveat: neither development container starts as shipped. Both the override and the `dev` profile run `npm run dev` (`tsx watch src/index.ts`) on the `ts-builder` stage, but that stage ends with `npm prune --omit=dev`, so `tsx`, a devDependency, is not installed. Both also mount an anonymous volume at `/app/node_modules`, which Docker fills from the image's pruned tree, so a host `node_modules` does not help. The command fails with `tsx` not found and the container exits.[^compose] [^compose-override] [^dockerfile] [^package-json] To fix it, add an unpruned development stage to the Dockerfile and point both `target` entries at it. (Dropping the anonymous `/app/node_modules` volume and running `npm ci` in the container also works, but it installs Linux binaries into the host's `node_modules` through the bind mount.) Until then, run `npm run dev` on the host.
+
 ## Google Cloud Run
 
 `deployment/gcp/cloud-run.yaml` is a Knative service definition for Cloud Run.[^cloud-run]
@@ -165,7 +167,7 @@ docker compose --profile dev up nsf-awards-mcp-dev    # separate dev service on 
 | Setting | Value |
 |---|---|
 | Image | `ghcr.io/user/nsf-awards-mcp:latest` (placeholder: replace it) |
-| Environment | `NODE_ENV=production`, `LOG_LEVEL=info`, `PORT=3000`, `MCP_TRANSPORT=http`, `HOST=0.0.0.0`, and `GOOGLE_CLOUD_PROJECT` (from `valueFrom.metadataResourceRef`) |
+| Environment | `NODE_ENV=production`, `LOG_LEVEL=info`, `PORT=3000` (remove it: see the caveat below), `MCP_TRANSPORT=http`, `HOST=0.0.0.0`, and `GOOGLE_CLOUD_PROJECT` (from `valueFrom.metadataResourceRef`) |
 | `MCP_ALLOWED_HOSTS` | Commented out. Set it to the service's public host name to turn the Host check on. |
 | Container port | `3000` (`http1`) |
 | Probes | Liveness, readiness and startup probes on `GET /health`, port 3000 |
@@ -175,7 +177,7 @@ docker compose --profile dev up nsf-awards-mcp-dev    # separate dev service on 
 
 The same file also contains a Kubernetes `ServiceAccount` and a `HorizontalPodAutoscaler` (1 to 50 replicas at 70% CPU and 80% memory).[^cloud-run]
 
-Caveat: `cloud-run.yaml` names the service account `nsf-awards-mcp-sa`, but `deploy.sh setup` creates `nsf-awards-mcp@<project>.iam.gserviceaccount.com`, and `deploy` uses that account. Use the same account in both. Also remove the `GOOGLE_CLOUD_PROJECT` entry before you apply the file: its `metadataResourceRef` source is not a Cloud Run `valueFrom` field.[^cloud-run] [^gcp-deploy]
+Caveat: `cloud-run.yaml` names the service account `nsf-awards-mcp-sa`, but `deploy.sh setup` creates `nsf-awards-mcp@<project>.iam.gserviceaccount.com`, and `deploy` uses that account. Use the same account in both. Also remove the `GOOGLE_CLOUD_PROJECT` entry before you apply the file: its `metadataResourceRef` source is not a Cloud Run `valueFrom` field. Remove the `PORT` entry too: Cloud Run reserves `PORT` and sets it itself from the container port (3000), so a service that sets it is rejected.[^cloud-run] [^gcp-deploy]
 
 `deployment/gcp/deploy.sh` wraps `gcloud`:[^gcp-deploy]
 
@@ -190,11 +192,11 @@ deployment/gcp/deploy.sh status -p my-project-id
 | `setup` | Sets the project, enables the Cloud Build, Cloud Run, Container Registry, Logging and Monitoring APIs, creates the `nsf-awards-mcp` service account, and grants it `roles/logging.logWriter` and `roles/monitoring.metricWriter`. |
 | `deploy` (default) | Runs `gcloud run deploy` with `--port 3000`, concurrency 100, timeout 300 and the service account, then curls `<url>/health`. |
 | `update` | `gcloud run services update` with a new image. |
-| `delete`, `status`, `logs` | Delete (asks for confirmation), describe the service and recent revisions, or read the last 50 log entries. |
+| `delete`, `status`, `logs` | Delete (asks for confirmation), or describe the service and recent revisions. `logs` is meant to read the last 50 log entries, but it calls `gcloud logs read`, which is not a gcloud command, so it fails. Change it to `gcloud logging read` in `deploy.sh`, or run `gcloud logging read ... --limit=50` yourself. |
 
 Options and defaults: `-p/--project` (or the `gcloud` default project), `-r/--region` (`us-central1`), `-i/--image` (`ghcr.io/user/nsf-awards-mcp:latest`), `--min-instances` (1), `--max-instances` (10), `--memory` (`2Gi`), `--cpu` (1), `--allow-unauthenticated` (off: the service requires authentication).[^gcp-deploy]
 
-Caveat: `deploy` sets only `NODE_ENV=production,LOG_LEVEL=info` with `--set-env-vars`, not `MCP_TRANSPORT=http`.[^gcp-deploy] With the image's default command the service then starts in stdio mode and never listens on port 3000.[^dockerfile] Add `MCP_TRANSPORT=http` (and `MCP_ALLOWED_HOSTS`) to the `--set-env-vars` list in the script before you use it.
+`deploy` sets `NODE_ENV=production,LOG_LEVEL=info,MCP_TRANSPORT=http` with `--set-env-vars`, so the service serves HTTP on port 3000.[^gcp-deploy] To check the Host header, add `MCP_ALLOWED_HOSTS` with the service's host name to that list.
 
 ## nginx reverse proxy
 
@@ -215,9 +217,9 @@ To use it:
 1. Replace the `server_name` `nsf-awards-mcp.example.com` with your domain.
 2. Run the backend with `MCP_TRANSPORT=http` and `MCP_ALLOWED_HOSTS=<your domain>`. nginx passes the client's `Host` header through, so without `MCP_ALLOWED_HOSTS` the loopback-bound backend rejects every proxied `/mcp` request with `403`.[^nginx-conf] [^http-transport]
 
-`deployment/scripts/setup-ssl.sh` (run as root) automates the nginx side.[^setup-ssl] It copies the config to `/etc/nginx/sites-available/nsf-awards-mcp`, replaces the example domain, links it into `sites-enabled`, checks it with `nginx -t` and reloads nginx. Then it either gets a Let's Encrypt certificate with certbot (installing certbot on Debian or Red Hat systems if needed) and adds a renewal cron job (`/etc/cron.d/nsf-awards-ssl-renewal`) at a randomly chosen minute and hour, or makes a self-signed certificate for testing.
+`deployment/scripts/setup-ssl.sh` (run as root) automates the nginx side.[^setup-ssl] It copies the config to `/etc/nginx/sites-available/nsf-awards-mcp`, replaces the example domain, links it into `sites-enabled`, checks it with `nginx -t` and reloads nginx. Then it either gets a Let's Encrypt certificate with certbot (installing certbot on Debian or Red Hat systems if needed) and tries to add a renewal cron job (`/etc/cron.d/nsf-awards-ssl-renewal`), or makes a self-signed certificate for testing.
 
-Caveat: the script runs `nginx -t` on the copied config before it creates any certificate, and the config points at `/etc/ssl/certs/nsf-awards-mcp.crt`, `/etc/ssl/private/nsf-awards-mcp.key` and `/etc/ssl/certs/nsf-awards-mcp-chain.crt`. On a fresh host those files do not exist, so `nginx -t` fails and the script exits. Create the certificate files first, or point the config at certbot's `/etc/letsencrypt/live/<domain>/` files, before you run it.[^setup-ssl] [^nginx-conf]
+Caveat: the script runs `nginx -t` on the copied config before it creates any certificate, and the config points at `/etc/ssl/certs/nsf-awards-mcp.crt`, `/etc/ssl/private/nsf-awards-mcp.key` and `/etc/ssl/certs/nsf-awards-mcp-chain.crt`. On a fresh host those files do not exist, so `nginx -t` fails and the script exits, in both the Let's Encrypt and the `--self-signed` modes. Pointing the config at certbot's `/etc/letsencrypt/live/<domain>/` files does not help, because those exist only after certbot runs, and the script runs certbot after `nginx -t`. Create placeholder files at the three `/etc/ssl` paths first, for example a temporary self-signed certificate made with `openssl`; certbot's `--nginx` mode then installs the real certificate.[^setup-ssl] [^nginx-conf]
 
 ```bash
 sudo deployment/scripts/setup-ssl.sh -d your-domain.com -e admin@your-domain.com
@@ -225,6 +227,8 @@ sudo deployment/scripts/setup-ssl.sh --self-signed -d localhost
 ```
 
 Options: `-d/--domain`, `-e/--email`, `--staging` (Let's Encrypt staging), `--self-signed`, `--renew-only`.[^setup-ssl]
+
+Caveat: the renewal cron job does not work. The script picks the hour with `shuf -i 0-5,18-23 -n 1`, which GNU `shuf` rejects as an invalid range. The command runs inside a heredoc, so `set -e` does not stop the script, and the cron line is written with an empty hour field. cron then reads `root` as the day of week and rejects the line, so renewal never runs. (The file's comment also says "Runs twice daily", but it writes only one entry.) Fix the cron line in `setup-ssl.sh`, for example by picking the hour with `$(( RANDOM % 24 ))` or by listing two fixed hours, or rely on the systemd timer or cron job that many certbot packages install themselves.[^setup-ssl]
 
 ## systemd
 
@@ -243,7 +247,7 @@ Options: `--install-dir DIR`, `--user USER`, `--group GROUP`, `--no-start`, `--u
 
 Caveats before you use these files:
 
-- The unit does not set `MCP_TRANSPORT=http`. Without it the server starts in stdio mode, sees end-of-input on systemd's null stdin and exits at once. `Restart=always` then restarts it every 10 s until the start limit (3 starts in 60 s) marks the unit failed, so `install-systemd.sh` reports "Service failed to start" and exits 1.[^systemd-unit] [^entry-point] [^install-systemd] For the nginx setup above, add `Environment=MCP_TRANSPORT=http` and `Environment=MCP_ALLOWED_HOSTS=<your domain>`. The default `HOST` (`127.0.0.1`) and `PORT` (`3000`) match the nginx upstream.[^http-transport] [^nginx-conf]
+- The unit sets `MCP_TRANSPORT=http` and `PORT=3000`, and keeps the default `HOST` (`127.0.0.1`), which matches the nginx upstream. Without HTTP mode the server would start in stdio mode, see end-of-input on systemd's null stdin and exit at once.[^systemd-unit] [^entry-point] [^nginx-conf] For the nginx setup above, uncomment `Environment=MCP_ALLOWED_HOSTS=...` and set your domain: nginx forwards the public `Host` header, which the loopback-bound server otherwise rejects with `403`.[^http-transport]
 - The script tells you to install Node.js 18, but the package needs Node.js 20 or later.[^install-systemd] [^package-json]
 - The script installs production dependencies only and then runs `npm run build`. The build runs `tsc`, and `typescript` is a devDependency.[^install-systemd] [^package-json]
 - The server writes its log files to `logs/` under its working directory (`/opt/nsf-awards-mcp/logs`), not to `/var/log/nsf-awards-mcp`, which is where the logrotate rule looks.[^logger] [^install-systemd]
@@ -274,7 +278,7 @@ Resources:[^cloudformation]
 - A task definition with 512 CPU units and 1024 MB, `NODE_ENV=production` and `LOG_LEVEL=info`, logs to CloudWatch, and a container health check `curl -f http://localhost:3000/health`.
 - Target-tracking auto scaling at 70% average CPU, and CloudWatch alarms for CPU above 80% and for unhealthy targets. The scaling target uses the IAM role `application-autoscaling-ecs-service` in your account.
 
-Caveat: the task environment does not set `MCP_TRANSPORT=http`.[^cloudformation] With the image's default command the tasks start in stdio mode, so the container health check and the target group health check on `/health` fail.[^dockerfile] Add `MCP_TRANSPORT=http` (and `MCP_ALLOWED_HOSTS` with your domain or the load balancer's DNS name) to the container `Environment` list.
+The task environment sets `MCP_TRANSPORT=http`, so the container and target group health checks on `/health` reach the HTTP server; the image already sets `HOST=0.0.0.0`.[^cloudformation] [^dockerfile] To check the Host header, add `MCP_ALLOWED_HOSTS` with your domain or the load balancer's DNS name to the container `Environment` list.
 
 ## Related pages
 

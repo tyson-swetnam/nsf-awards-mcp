@@ -134,12 +134,12 @@ The API takes and returns dates as `mm/dd/yyyy`.[^claude-md] Record dates (`star
 | `mm/dd/yyyy` or `m/d/yyyy` | Zero-padded `mm/dd/yyyy` |
 | `yyyy-mm-dd` | The same calendar day as `mm/dd/yyyy` |
 | `yyyy-mm-ddThh:mm[:ss[.fff]]` with no zone (`T`, `t` or a space before the time) | The calendar day as written |
-| `yyyy-mm-ddThh:mm...` with `Z` or an offset such as `-07:00` | The UTC calendar day of that instant |
+| `yyyy-mm-ddThh:mm...` (or a space before the time) with `Z` or an offset such as `-07:00` | The UTC calendar day of that instant |
 | A number (a timestamp) | Its UTC calendar day |
 | A `Date` object | Its local calendar day |
 | Anything else, or an impossible date such as `2020-02-30` or `13/01/2020` | `undefined` (never a rolled-over date) |
 
-Calendar strings are formatted as written, so the result does not depend on the server's time zone. One exception exists in the code: a date-time with a zone but a space instead of `T` (for example `2024-01-15 23:00:00-07:00`) is accepted, but `toNSFDateFormat` only treats strings with a `T` (or `t`) before the time as zoned, so it yields the instant's calendar day in the server's local time zone rather than in UTC.[^date-utils]
+Calendar strings are formatted as written, so the result does not depend on the server's time zone. A date-time with a zone gives the UTC day whether a `T` or a space separates the date and time, so `2024-01-15 23:00:00-07:00` and `2024-01-15T23:00:00-07:00` both give `01/16/2024`.[^date-utils]
 
 The other helpers in the file:[^date-utils][^tool-schemas]
 
@@ -161,7 +161,7 @@ Project Outcomes Reports arrive as HTML in the `projectOutComesReport` field. `g
 4. Strips every remaining tag, then drops a dangling tag fragment at the end (some reports are cut off mid-tag).
 5. Decodes numeric entities (decimal and hex, up to `0x10FFFF`) and the named entities `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and `&nbsp;` (to a plain space). Other named entities are left as they are.
 6. Removes carriage returns, spaces and tabs at line ends, and indentation at line starts.
-7. Removes lines that hold only an empty bullet (`-`).
+7. Empties lines that hold only an empty bullet (`-`). The line break stays, so each such line becomes a blank line.
 8. Collapses three or more line breaks into two, and trims the result.
 
 The plain text is what `get_project_outcomes` and the `nsf://award/{id}/outcomes` resource return; see [get_project_outcomes](../tools/get-project-outcomes.md) and [nsf://award/{id}/outcomes](../resources/award-outcomes.md).[^server-source]

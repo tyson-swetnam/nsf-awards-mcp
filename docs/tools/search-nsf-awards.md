@@ -159,8 +159,8 @@ hint in `content[1]`.[^server] See [Search results](../reference/search-results.
   `AwardAPI-002: Invalid parameter(s) ...` instead of returning an empty page.[^api-client] [^usage-guide]
 - **Order.** Results come newest start date first. Awards with equal start dates can change order between calls, so
   a page boundary may repeat or skip one.[^server]
-- **Retries and cancellation.** The client retries network errors, HTTP 5xx and 429 (two retries by default) and
-  passes the MCP request's cancellation signal to the HTTP request.[^api-client] See
+- **Retries and cancellation.** The client retries network errors, timeouts, HTTP 5xx and 429 (two retries by
+  default, each attempt with the full `NSF_API_TIMEOUT_MS`) and passes the MCP request's cancellation signal to the HTTP request.[^api-client] See
   [NSF API client](../architecture/nsf-api-client.md).
 
 The endpoint behind this tool is [GET /awards.json](../nsf-api/award-search.md). Failure messages are listed in

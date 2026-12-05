@@ -146,6 +146,16 @@ Get the abstract and publications for NSF award 2632685
 Summarize the outcomes of award 1114898
 ```
 
+The README suggests these as well. The third uses `search_by_pi` with `includeCoPIs`; put a real name in place of
+the placeholder:[^readme]
+
+```text
+Find recent NSF awards about wildfire in Arizona
+List active NSF awards to the University of New Mexico over $1 million
+Which awards has <first name> <last name> led or been a Co-PI on?
+Summarize the Project Outcomes Report for award 1114898
+```
+
 If the tools do not appear, see [Troubleshooting](troubleshooting.md#tools-do-not-appear).
 
 ## Next steps

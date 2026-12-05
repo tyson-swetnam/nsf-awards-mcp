@@ -219,7 +219,7 @@ New API parameters go in `NSFSearchParams` (`src/types/nsf-api.types.ts`) only a
 ## Contributing
 
 1. Fork, then branch from `main` (`feat/...`, `fix/...`).
-2. Make the change with tests; keep `src/` passing type-check, lint and Prettier.
+2. Make the change with tests; keep `src/` and `tests/` passing type-check, lint and Prettier.
 3. Use conventional commit prefixes: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`.
 4. Open a pull request against `main`; CI must pass.
 

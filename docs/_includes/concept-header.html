@@ -74,7 +74,8 @@
     {%- if page.resource -%}
     <div>
       <dt>Resource</dt>
-      <dd>{% if page.resource contains "://" %}<a href="{{ page.resource }}"><code>{{ page.resource }}</code></a>{% else %}<code>{{ page.resource }}</code>{% endif %}</dd>
+      {%- assign resource_scheme = page.resource | split: ":" | first | downcase -%}
+      <dd>{% if resource_scheme == "http" or resource_scheme == "https" %}<a href="{{ page.resource }}"><code>{{ page.resource }}</code></a>{% else %}<code>{{ page.resource }}</code>{% endif %}</dd>
     </div>
     {%- endif -%}
     {%- if page.tags -%}

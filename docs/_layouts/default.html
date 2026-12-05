@@ -20,9 +20,7 @@
     </nav>
 
     <main id="content" class="content">
-      {% if page.type %}
-        {% include concept-header.html %}
-      {% elsif page.okf_version %}
+      {% if page.okf_version and page.type == nil %}
         <header class="home-header">
           <h1>{{ page.title | default: site.title }}</h1>
           <p class="concept-description">{{ page.description | default: site.description }}</p>
@@ -36,7 +34,21 @@
       {% endif %}
 
       <article class="markdown-body">
-        {{ content }}
+        {%- comment -%}
+          On a concept page, show the OKF frontmatter panel right after the
+          body's first heading (the page title), or at the top if it has none.
+        {%- endcomment -%}
+        {%- if page.type and content contains "</h1>" -%}
+          {%- assign title_html = content | split: "</h1>" | first | append: "</h1>" -%}
+          {{ title_html }}
+          {% include concept-header.html %}
+          {{ content | remove_first: title_html }}
+        {%- elsif page.type -%}
+          {% include concept-header.html %}
+          {{ content }}
+        {%- else -%}
+          {{ content }}
+        {%- endif -%}
       </article>
 
       {% if page.type %}

@@ -31,7 +31,7 @@ sources:
 
 # NSF Awards MCP Server overview
 
-The NSF Awards MCP server is a [Model Context Protocol](https://modelcontextprotocol.io/) server for the public U.S. National Science Foundation [Award API](https://www.research.gov/common/webapi/awardapisearch-v1.htm). It lets AI assistants search NSF awards, read full award records, and fetch Project Outcomes Reports.[^readme] It is written in TypeScript on the MCP TypeScript SDK 2.4,[^readme] is MIT-licensed, and is at version 2.0.0.[^package-json]
+The NSF Awards MCP server is a [Model Context Protocol](https://modelcontextprotocol.io/) server for the public U.S. National Science Foundation [Award API](https://www.research.gov/common/webapi/awardapisearch-v1.htm). It lets AI assistants search NSF awards, read full award records, and fetch Project Outcomes Reports.[^readme] It is written in TypeScript on the MCP TypeScript SDK 2.4,[^readme] is MIT-licensed, and is at version 2.0.0.[^package-json] Award data is public and comes from the NSF Award API; see [nsf.gov](https://www.nsf.gov).[^readme]
 
 The server is read-only and needs no credentials: the NSF Award API is public and has no authentication.[^readme] Every upstream quirk of that API (string-typed values, HTTP-200 error notices, phrase matching, page and result limits) is handled inside the server, so the tools present clean, typed data.[^claude-md]
 

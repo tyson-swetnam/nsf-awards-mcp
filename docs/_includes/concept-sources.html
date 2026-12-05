@@ -14,7 +14,8 @@
   {%- for source in sources -%}
     {%- if source.resource -%}
     <li{% if source.id %} id="source-{{ source.id }}"{% endif %}>
-      {%- if source.resource contains "://" -%}
+      {%- assign source_scheme = source.resource | split: ":" | first | downcase -%}
+      {%- if source_scheme == "http" or source_scheme == "https" -%}
         <a href="{{ source.resource }}">{{ source.title | default: source.resource }}</a>
       {%- else -%}
         {{ source.title | default: source.resource }} <code>{{ source.resource }}</code>

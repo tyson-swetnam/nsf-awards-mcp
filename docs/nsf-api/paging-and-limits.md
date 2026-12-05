@@ -55,7 +55,7 @@ The server keeps tool pages small (25 records at most). It shortens a page that 
 
 ## Page size
 
-Tools page 25 records at a time to keep results small. The API itself serves larger pages.[^api-behaviour] The client's `prepareParams` sets `rpp` to `min(max(1, trunc(rpp)), maxPageSize)`. `maxPageSize` is 25 (`NSF_MAX_PAGE_SIZE`) for `searchAwards`, which every paged tool search uses; `searchAllPages` raises it to `maxRecords` for its second request.[^api-client] The unit tests pin this clamping:[^client-tests]
+Tools page 25 records at a time to keep results small. The API itself serves larger pages.[^api-behaviour] The client's `prepareParams` sets `rpp` to `min(max(1, trunc(rpp)), maxPageSize)`. `maxPageSize` is 25 (`NSF_MAX_PAGE_SIZE`) for `searchAwards`, which every paged tool search uses; `searchAllPages` raises it to `maxRecords` for every request after the first.[^api-client] The unit tests pin this clamping:[^client-tests]
 
 | `rpp` asked | `rpp` sent |
 |---|---|
@@ -77,7 +77,7 @@ The live suite asks for `rpp: 100` through `searchAwards` and gets exactly 25 re
 3. It fetches the remainder with `offset=<records so far>` and `rpp=<total - records so far>`. For this request the page cap is `maxRecords`, not 25. With 60 matches, the requests are `(offset 0, rpp 25)` and then `(offset 25, rpp 35)`.[^client-tests]
 4. If the API serves a smaller page than asked, it keeps following offsets. It stops on an empty page even when `totalCount` promises more.
 
-The merged result is cached for `NSF_API_CACHE_TTL_MS` (default 300000 ms, 5 minutes). The cache key is the filters plus `maxRecords`, without `offset` and `rpp`. Concurrent callers share one fetch, and failures are not cached.[^api-client] See [NSF API client](../architecture/nsf-api-client.md) and [search_by_pi](../tools/search-by-pi.md).
+Each full result set (the PI side and the Co-PI side) is cached for `NSF_API_CACHE_TTL_MS` (default 300000 ms, 5 minutes). The cache key is the filters plus `maxRecords`, without `offset` and `rpp`. Concurrent callers share one fetch, and failures are not cached.[^api-client] See [NSF API client](../architecture/nsf-api-client.md) and [search_by_pi](../tools/search-by-pi.md).
 
 ## Total count and hasMore
 
@@ -91,7 +91,7 @@ The merged result is cached for `NSF_API_CACHE_TTL_MS` (default 300000 ms, 5 min
 
 ## The 10,000 cap
 
-The API caps `totalCount` at 10000 and serves nothing past record 10,000. A request with `offset + rpp > 10000` returns HTTP 200 with no records and a `notificationType: "FATAL"` notice with code `AwardAPI-004`.[^api-behaviour] A comment in the live suite notes that this response also has no `metadata`.[^live-api-tests] The message text that the unit tests use for this notice is `There was an error processing your request.`; no fixture captures it from the live API.[^client-tests]
+The API caps `totalCount` at 10000 and serves nothing past record 10,000. A request with `offset + rpp > 10000` returns HTTP 200 with no records and a `notificationType: "FATAL"` notice with code `AwardAPI-004`.[^api-behaviour] The message text that the unit tests use for this notice is `There was an error processing your request.`; no fixture captures it from the live API.[^client-tests]
 
 The server handles the cap at three points:
 

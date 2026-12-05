@@ -38,6 +38,15 @@ sources:
   - id: entry-point
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/index.ts
     title: Server entry point
+  - id: check-docs-script
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/scripts/check-docs.sh
+    title: Docs bundle check script
+  - id: docker-build-scripts
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/tree/main/scripts/docker
+    title: Docker build scripts
+  - id: deployment-scripts
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/tree/main/deployment/scripts
+    title: Deployment helper scripts (systemd install, SSL setup)
 ---
 
 # Development setup
@@ -119,8 +128,10 @@ The repository's `.mcp.json` registers the built server with Claude Code as a st
 `LOG_LEVEL=info`.[^mcp-json] Run `npm run build` first so that `build/index.js` exists. For other
 clients, see [Connecting clients](../guides/connecting-clients.md).
 
-**Logs never go to stdout.** The winston logger writes every level to stderr, because stdout carries
-the stdio protocol. With `NODE_ENV=production`, which `.mcp.json` sets, it also writes
+**Logs never go to stdout.** The winston logger sends the levels the code uses (`error`, `warn`,
+`info`, `debug`, `verbose`) to stderr, because stdout carries the stdio protocol. Winston's other
+default levels, `http` and `silly`, are not in that list and would go to stdout, so do not call
+`logger.http` or `logger.silly`. With `NODE_ENV=production`, which `.mcp.json` sets, it also writes
 `logs/error.log` and `logs/combined.log` (5 MB per file, up to 5 files each) in the working
 directory.[^logger] Never use `console.log` in `src/`.[^claude-md]
 
@@ -150,7 +161,8 @@ src/
   utils/
     normalize.ts           normalizeAward, parsePerson, toSummary, SUMMARY_FIELDS,
                            PUBLICATION_FIELDS, pickFields, parseFieldList
-    date-utils.ts          normalizeToNSFDate and friends (time-zone independent)
+    date-utils.ts          normalizeToNSFDate and friends (calendar strings are time-zone
+                           independent; zoned date-times use the UTC day)
     html-utils.ts          htmlToText for outcome reports
     logger.ts              winston logger: stderr, plus logs/ files in production
 tests/
@@ -162,10 +174,16 @@ tests/
 scripts/
   validate-live.mjs        live smoke run of the built server
   probe-nsf-api.sh         raw API probes behind the documented API behaviour
-deployment/                Cloud Run, AWS, nginx and systemd examples
+  check-docs.sh            validate the docs/ OKF bundle (--build also builds the Pages site)
+  docker/                  Docker build scripts: build.sh (multi-architecture), build-dev.sh (local)
+deployment/                Cloud Run, AWS, nginx and systemd examples, plus install and SSL
+                           helper scripts
 ```
 
-This layout follows the developer guide.[^development-guide] For how a request moves through these
+This layout follows the developer guide.[^development-guide] `scripts/check-docs.sh` checks the
+`docs/` bundle the way the Pages workflow does,[^check-docs-script] `scripts/docker/` holds the
+image build scripts,[^docker-build-scripts] and `deployment/scripts/` holds
+`install-systemd.sh` and `setup-ssl.sh`.[^deployment-scripts] For how a request moves through these
 files, see [Request flow](../architecture/request-flow.md).
 
 ## Code style
@@ -203,9 +221,13 @@ what.[^development-guide]
 
 ## Before you push
 
-CI gates pushes to `main`, `develop` and `claude/**`, `v*` tags, and pull requests to `main` and
-`develop` on type-check, lint, Prettier, the offline tests and the
-build, in that order.[^ci-workflow] Run the same commands locally:
+CI runs on pushes to `main`, `develop` and `claude/**`, on `v*` tags, and on pull requests to `main`
+and `develop`. Its `quality` job gates on type-check, lint, Prettier, the offline tests and the
+build, in that order. A `security` job then fails CI if either
+`npm audit --omit=dev --audit-level moderate` (runtime dependencies) or
+`npm audit --audit-level high` (all dependencies) finds a vulnerability at or above that
+severity. Its Snyk scan is advisory (`continue-on-error`).[^ci-workflow] Run the same commands
+locally:
 
 ```bash
 npm ci
@@ -214,15 +236,18 @@ npm run lint
 npm run format:check
 npm test
 npm run build
+npm audit --omit=dev --audit-level moderate
+npm audit --audit-level high
 ```
 
-CI then builds the Docker image and smoke-tests it over stdio and HTTP. [Testing](testing.md)
+Once the `quality` and `security` jobs pass, CI builds the Docker image and smoke-tests it over
+stdio and HTTP. [Testing](testing.md)
 describes each CI job and the live workflows.
 
 ## Contributing
 
 1. Fork the repository, then branch from `main` (`feat/...`, `fix/...`).
-2. Make the change with tests, and keep `src/` passing type-check, lint and Prettier.
+2. Make the change with tests, and keep `src/` and `tests/` passing type-check, lint and Prettier.
 3. Use conventional commit prefixes: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`.
 4. Open a pull request against `main`. CI must pass.
 
@@ -232,6 +257,15 @@ technical decisions and the files affected.[^claude-md]
 
 To add or change a tool, follow [Adding a tool](adding-a-tool.md). To cut a release, follow
 [Releasing](releasing.md).
+
+## Resources
+
+- [MCP specification](https://modelcontextprotocol.io/)
+- [MCP TypeScript SDK v2 documentation](https://ts.sdk.modelcontextprotocol.io/v2/)
+- [NSF Award API documentation](https://www.research.gov/common/webapi/awardapisearch-v1.htm)
+
+The developer guide lists these references.[^development-guide] For how the server uses the SDK, see
+[Transports](../architecture/transports.md) and [Request flow](../architecture/request-flow.md).
 
 ## Troubleshooting
 
@@ -257,3 +291,6 @@ user, see [Troubleshooting](../guides/troubleshooting.md).
 [^ci-workflow]: CI/CD pipeline workflow
 [^logger]: Winston logger (stderr, plus log files in production)
 [^entry-point]: Server entry point
+[^check-docs-script]: Docs bundle check script (scripts/check-docs.sh)
+[^docker-build-scripts]: Docker build scripts (scripts/docker/)
+[^deployment-scripts]: Deployment helper scripts (deployment/scripts/)

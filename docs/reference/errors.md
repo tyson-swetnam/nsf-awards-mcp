@@ -46,7 +46,7 @@ sources:
     title: Live API behaviour notes in CLAUDE.md
   - id: axios-retry
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/package-lock.json
-    title: Locked dependency versions (axios-retry 4.5.0)
+    title: Locked dependency versions (axios-retry 4.5.0, is-retry-allowed 2.2.0)
 ---
 
 # Errors
@@ -132,8 +132,8 @@ tool result then carries unchanged.[^api-client] The `<operation>` is `search` f
 |---|---|
 | The API rejected the request with an HTTP 200 `serviceNotification` of type `ERROR` or `FATAL` | `<notificationCode>: <notificationMessage>`; several notices are joined with `; ` |
 | HTTP error status, after retries (only 429 and 5xx are retried) | `NSF API <operation> failed (HTTP <status>)` |
-| Timeout (not retried in practice; see [Retries](#retries)) | `NSF API <operation> failed (timed out)` |
-| Network failure without a response, after retries | `NSF API <operation> failed (<axios error message>)`, or `(network error)` when the error has no message |
+| Timeout, after retries (each attempt gets the full `NSF_API_TIMEOUT_MS`; see [Retries](#retries)) | `NSF API <operation> failed (timed out)` |
+| Network failure without a response, after any retries (some are not retried; see [Retries](#retries)) | `NSF API <operation> failed (<axios error message>)`, or `(network error)` when the error has no message |
 | The request was cancelled | `NSF API <operation> was cancelled` |
 | The caller's cancellation while waiting for a shared `includeCoPIs` fetch | `NSF API search was cancelled` |
 | The response body is neither an object nor a string | `Unexpected NSF API response format` |
@@ -180,18 +180,19 @@ above:[^api-client] [^install-guide]
 
 | Retried | Not retried |
 |---|---|
-| Network errors without a response, HTTP 429, HTTP 5xx | Cancelled requests, other HTTP 4xx, `serviceNotification` errors (they arrive as HTTP 200), and in practice timeouts |
+| Network errors without a response (except those listed as not retried), timeouts (`ECONNABORTED`), HTTP 429, HTTP 5xx | Cancelled requests, other HTTP 4xx, `serviceNotification` errors (they arrive as HTTP 200), network errors that axios-retry treats as permanent: DNS lookup failures (`ENOTFOUND`), an unreachable network (`ENETUNREACH`), TLS certificate errors (such as `CERT_HAS_EXPIRED`), and errors without an error code |
 
 - The number of retries after the first attempt is `NSF_API_MAX_RETRIES` (default `2`), so a request makes at most
   three attempts by default.
 - The delay before retry *n* is 1000 ms × 2^(n-1): 1000 ms, then 2000 ms. The 1000 ms base has no environment
   variable.
-- The first attempt's timeout is `NSF_API_TIMEOUT_MS` (default `15000`). Each retry gets what is left of that
-  budget after the previous attempt and the backoff delay, and the client gives up without retrying when nothing
-  is left.[^api-client] [^axios-retry]
-- Timeouts (`ECONNABORTED`) pass the client's retry condition, but a timed-out attempt used up the whole budget, so
-  axios-retry rejects at once and the timeout is reported without a retry. The client does not set axios-retry's
-  `shouldResetTimeout`, which would give each retry a fresh timeout.[^api-client] [^axios-retry]
+- Each attempt gets the full `NSF_API_TIMEOUT_MS` (default `15000`): the client sets axios-retry's
+  `shouldResetTimeout`, so a slow attempt does not use up the time of the next one.[^api-client] [^axios-retry]
+- Network errors are tested with axios-retry's `isNetworkError`, which uses the `is-retry-allowed` deny list, so
+  the permanent failures in the table fail on the first attempt.[^api-client] [^axios-retry]
+- Timeouts (`ECONNABORTED`) are retried like network errors. With the defaults, a request that keeps timing out
+  fails after three attempts of 15 s plus 1 s and 2 s of backoff, about 48 s, with
+  `NSF API <operation> failed (timed out)`.[^api-client]
 
 See [Configuration](configuration.md) and [NSF API client](../architecture/nsf-api-client.md).
 
@@ -226,7 +227,7 @@ allow-lists come from `HOST`, `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS`; see
 Requests without an `Origin` header, such as non-browser clients, are accepted.[^install-guide]
 
 The Host check runs only when the host allow-list is non-empty. That list is `MCP_ALLOWED_HOSTS`, or the localhost
-names when `HOST` is a loopback address (`localhost`, `127.0.0.1` or `::1`). Binding to any other address without
+names when `HOST` is a loopback address (`localhost`, `127.0.0.1`, `::1` or `[::1]`). Binding to any other address without
 `MCP_ALLOWED_HOSTS` turns the check off, so no request gets the Host 403. The Origin allow-list always has a value:
 `MCP_ALLOWED_ORIGINS`, or by default `localhost`, `127.0.0.1` and `[::1]`.[^http-source]
 
@@ -266,4 +267,4 @@ NSF API search failed (timed out)
 [^usage-guide]: User guide
 [^install-guide]: Installation guide
 [^api-behaviour]: Live API behaviour notes in CLAUDE.md
-[^axios-retry]: Locked dependency versions (axios-retry 4.5.0)
+[^axios-retry]: Locked dependency versions (axios-retry 4.5.0, is-retry-allowed 2.2.0)

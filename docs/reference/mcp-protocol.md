@@ -60,7 +60,7 @@ see [Transports](../architecture/transports.md) and [HTTP transport](../guides/h
 | Revision | How a client selects it |
 |---|---|
 | 2025-11-25 | The client opens with `initialize`. |
-| 2026-07-28 | The client negotiates with `server/discover`. |
+| 2026-07-28 | Each request carries the 2026-07-28 `_meta` envelope (protocol version and client capabilities). The client can probe the server with `server/discover`. |
 
 The SDK chooses the era per connection (stdio) or per request (HTTP). `src/index.ts` hands the `createServer` factory
 to `serveStdio`; `src/http.ts` hands it to `createMcpHandler`, served through `toNodeHandler`. A 2025-era client that
@@ -144,8 +144,8 @@ Every tool gets the same annotations:[^server-source]
 | `idempotentHint` | `true` |
 | `openWorldHint` | `true` |
 
-All five tools only read public data from the NSF Award API.[^usage-guide] The tests check these values for all five
-tools on both protocol revisions.[^server-tests]
+All five tools only read public data from the NSF Award API.[^usage-guide] The tests check the four hint values for
+all five tools on both protocol revisions.[^server-tests]
 
 ## Tool calls
 
@@ -165,9 +165,11 @@ Each call is logged to stderr with the tool name and the elapsed milliseconds (`
 
 The server passes the request's abort signal (`ctx.mcpReq.signal`) to the handler, which passes it to the NSF API
 client and on to the HTTP request. When a client cancels a call, the upstream request is aborted and is not retried.
-Resource reads pass the same signal.[^server-source] [^shared-source] One exception: the merged searches of
-`search_by_pi` with `includeCoPIs` are shared between concurrent callers and cached, so a cancellation only abandons
-that caller's wait and the shared fetch continues.[^api-client] See
+Resource reads pass the same signal.[^server-source] [^shared-source] One exception: the full result sets that
+`search_by_pi` with `includeCoPIs` merges are shared between concurrent callers and cached, so a cancellation only abandons
+that caller's wait and the shared fetch continues. This holds only while the cache is on: with
+`NSF_API_CACHE_TTL_MS=0` the fetch uses the caller's own signal, nothing is shared, and a cancellation aborts it.
+[^api-client] See
 [NSF API client](../architecture/nsf-api-client.md).
 
 ## Examples
@@ -188,7 +190,7 @@ The annotations of `search_nsf_awards` as listed by `tools/list`:[^server-source
 }
 ```
 
-A tool call over either revision:
+A tool call in the 2025-11-25 form:
 
 ```json
 {
@@ -201,6 +203,11 @@ A tool call over either revision:
   }
 }
 ```
+
+Under 2026-07-28 the same request also carries `params._meta` with `io.modelcontextprotocol/protocolVersion`
+(`"2026-07-28"`) and `io.modelcontextprotocol/clientCapabilities`. SDK clients add these keys automatically. Over HTTP,
+the SDK handles a request without them as a 2025-11-25 request, unless its `MCP-Protocol-Version` header names
+2026-07-28, in which case it rejects the request as invalid params.
 
 [^server-source]: MCP server factory, SERVER_INFO, SERVER_INSTRUCTIONS and tool registration
 [^index-source]: Server entry point and transport selection

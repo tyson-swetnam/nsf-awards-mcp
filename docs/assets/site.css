@@ -91,11 +91,14 @@ a:hover, a:focus { text-decoration: underline; }
   max-height: 100vh;
   overflow-y: auto;
 }
-.content { padding: 2rem 2.5rem 3rem; max-width: 52rem; }
+.content { padding: 2rem 2.5rem 3rem; max-width: 52rem; min-width: 0; }
 
 @media (max-width: 52rem) {
-  .layout { grid-template-columns: 1fr; }
-  .sidebar { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--border); }
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  /* Content first on narrow screens; the navigation follows it */
+  .sidebar { order: 2; position: static; max-height: none; border-right: 0; border-top: 1px solid var(--border); }
+  .content { order: 1; }
+  .site-header { flex-wrap: wrap; padding: .75rem 1rem; }
   .content { padding: 1.5rem 1rem 2.5rem; }
 }
 
@@ -116,7 +119,7 @@ a:hover, a:focus { text-decoration: underline; }
 .nav-sections ul a[aria-current="page"] { background: var(--surface); color: var(--accent); font-weight: 600; }
 
 /* Concept header (OKF frontmatter) */
-.concept-header { margin-bottom: 1.5rem; }
+.concept-header { margin: 0 0 1.5rem; }
 .concept-type {
   margin: 0 0 .25rem;
   font-size: .8rem;
@@ -139,6 +142,8 @@ a:hover, a:focus { text-decoration: underline; }
 .concept-meta div { min-width: 0; }
 .concept-meta dt { color: var(--muted); font-size: .75rem; }
 .concept-meta dd { margin: 0; overflow-wrap: anywhere; }
+.concept-meta code { white-space: normal; overflow-wrap: anywhere; }
+.markdown-body p, .markdown-body li { overflow-wrap: break-word; }
 
 .pill {
   display: inline-block;
@@ -176,6 +181,7 @@ a:hover, a:focus { text-decoration: underline; }
   padding: .1em .35em;
 }
 .markdown-body pre {
+  max-width: 100%;
   background: var(--code-bg);
   border-radius: 8px;
   padding: 1rem;

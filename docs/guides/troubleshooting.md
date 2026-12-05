@@ -56,6 +56,12 @@ sources:
   - id: gcp-deploy
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/deployment/gcp/deploy.sh
     title: Cloud Run deployment script
+  - id: docker-compose
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/docker-compose.yml
+    title: Docker Compose file
+  - id: cloud-run
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/deployment/gcp/cloud-run.yaml
+    title: Cloud Run service manifest
   - id: cloudformation
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/deployment/aws/cloudformation.yaml
     title: AWS CloudFormation template
@@ -161,7 +167,7 @@ See [HTTP transport](http-transport.md) for how the checks work.
 |---|---|
 | A stdio client gets no answer from the container | The image speaks MCP on stdin and stdout by default. Run it with `docker run -i`.[^install-guide] |
 | The client cannot start the container | Build the image first: `docker build -t nsf-awards-mcp .`[^usage-guide] |
-| Health checks on `/health` fail, or nothing listens on port 3000 | The container runs in stdio mode. Set `MCP_TRANSPORT=http`. The image's default command is `node build/index.js`, and some shipped templates (`deployment/gcp/deploy.sh`, the CloudFormation task, the systemd unit) do not set this variable.[^dockerfile] [^gcp-deploy] [^cloudformation] [^systemd-unit] See [Deployment](deployment.md). |
+| Health checks on `/health` fail, or nothing listens on port 3000 | The container runs in stdio mode. Set `MCP_TRANSPORT=http`. The image's default command is `node build/index.js`; the shipped templates (Compose, Cloud Run, `deployment/gcp/deploy.sh`, the CloudFormation task and the systemd unit) set the variable, so check a configuration of your own.[^dockerfile] [^docker-compose] [^cloud-run] [^gcp-deploy] [^cloudformation] [^systemd-unit] See [Deployment](deployment.md). |
 
 ## Logs
 
@@ -191,6 +197,8 @@ Open an issue at https://github.com/tyson-swetnam/nsf-awards-mcp/issues with you
 [^package-json]: package.json
 [^mcp-json]: Project-scoped Claude Code server config (.mcp.json)
 [^nginx-conf]: nginx reverse proxy example
+[^docker-compose]: Docker Compose file
+[^cloud-run]: Cloud Run service manifest
 [^gcp-deploy]: Cloud Run deployment script
 [^cloudformation]: AWS CloudFormation template
 [^systemd-unit]: systemd unit file

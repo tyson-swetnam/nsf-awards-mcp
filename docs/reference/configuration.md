@@ -44,6 +44,21 @@ sources:
   - id: axios-retry
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/package-lock.json
     title: Locked dependency versions (axios-retry 4.5.0)
+  - id: package-json
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/package.json
+    title: Package manifest and MCP SDK dependencies
+  - id: systemd-unit
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/deployment/systemd/nsf-awards-mcp.service
+    title: systemd service unit
+  - id: cloud-run
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/deployment/gcp/cloud-run.yaml
+    title: Cloud Run service definition
+  - id: gcp-deploy
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/deployment/gcp/deploy.sh
+    title: Cloud Run deploy script
+  - id: cloudformation
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/deployment/aws/cloudformation.yaml
+    title: AWS CloudFormation template
 ---
 
 # Configuration
@@ -69,12 +84,12 @@ entry; see [Connecting clients](../guides/connecting-clients.md).
 | `MCP_TRANSPORT` | Not set (stdio) | `src/index.ts` | `http` serves Streamable HTTP, like `--http`. |
 | `HOST` | `127.0.0.1` | `src/http.ts` | HTTP bind address. |
 | `PORT` | `3000` | `src/http.ts` | HTTP listen port. |
-| `MCP_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` on a loopback `HOST`; otherwise none (Host check off) | `src/http.ts` | Allowed `Host` header values on `/mcp`. |
+| `MCP_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` on a loopback `HOST`; otherwise none (Host check off) | `src/http.ts` | Allowed `Host` header hostnames (no port) on `/mcp`. |
 | `MCP_ALLOWED_ORIGINS` | `localhost,127.0.0.1,[::1]` | `src/http.ts` | Allowed `Origin` hostnames on `/mcp`. |
 | `NSF_API_BASE_URL` | `https://www.research.gov/awardapi-service/v1` | `src/client/nsf-api-client.ts` | Base URL of the NSF Award API. |
-| `NSF_API_TIMEOUT_MS` | `15000` | `src/client/nsf-api-client.ts` | Timeout budget of a request, shared by its retries, in ms. |
+| `NSF_API_TIMEOUT_MS` | `15000` | `src/client/nsf-api-client.ts` | Timeout of each request attempt, in ms; every retry gets the full value. |
 | `NSF_API_MAX_RETRIES` | `2` | `src/client/nsf-api-client.ts` | Retries after the first attempt. |
-| `NSF_API_CACHE_TTL_MS` | `300000` (5 minutes) | `src/client/nsf-api-client.ts` | Lifetime of cached merged searches; `0` disables the cache. |
+| `NSF_API_CACHE_TTL_MS` | `300000` (5 minutes) | `src/client/nsf-api-client.ts` | Lifetime of the cached full result sets behind `includeCoPIs`; `0` disables the cache. |
 | `LOG_LEVEL` | `info` | `src/utils/logger.ts` | Minimum log level. |
 | `NODE_ENV` | Not set | `src/utils/logger.ts` | `production` also writes log files. |
 
@@ -118,8 +133,12 @@ These variables apply only in HTTP mode. They are parsed by `httpOptionsFromEnv`
 
 ### MCP_ALLOWED_HOSTS
 
-- A comma-separated list of `Host` header values accepted on `/mcp`. Each item is trimmed and empty items are
-  dropped, so a value such as ` , ` counts as unset.[^http-source] [^http-tests]
+- A comma-separated list of hostnames, without ports, accepted in the `Host` header on `/mcp`. Each item is trimmed
+  and empty items are dropped, so a value such as ` , ` counts as unset.[^http-source] [^http-tests]
+- The check compares each entry with the hostname parsed from the header, so the port in the header is ignored. An
+  entry that includes a port, such as `nsf.example.org:8080`, never matches and every request gets 403. IPv6
+  addresses need brackets (`[::1]`). The check comes from `hostHeaderValidation` in the `@modelcontextprotocol/node`
+  SDK package.[^http-source] [^package-json]
 - **Default on a loopback `HOST`:** `localhost`, `127.0.0.1` and `[::1]`.
 - **Default on any other `HOST`** (for example `0.0.0.0`): an empty list, which turns the Host check **off**. Set
   this variable to the public host name, or run behind a reverse proxy that sets it.[^http-source] [^install-guide]
@@ -127,7 +146,9 @@ These variables apply only in HTTP mode. They are parsed by `httpOptionsFromEnv`
 
 ### MCP_ALLOWED_ORIGINS
 
-- A comma-separated list of `Origin` hostnames accepted on `/mcp`, parsed like `MCP_ALLOWED_HOSTS`.
+- A comma-separated list of `Origin` hostnames accepted on `/mcp`, parsed like `MCP_ALLOWED_HOSTS`. Give bare
+  hostnames: the check compares the hostname parsed from the `Origin` header, so an entry with a scheme or port, such
+  as `https://app.example.org`, never matches.[^http-source] [^package-json]
 - **Default:** `localhost`, `127.0.0.1` and `[::1]`, whatever `HOST` is.[^http-source]
 - Requests without an `Origin` header, such as non-browser clients, are accepted. A foreign `Origin` gets HTTP
   403.[^install-guide] [^http-tests]
@@ -155,24 +176,23 @@ a negative value is ignored and the default applies. `0` is accepted. Fractional
 ### NSF_API_TIMEOUT_MS
 
 - **Default:** `15000` (15 seconds).
-- The timeout of the first attempt, in milliseconds. A retry does not get a new timeout: it gets what is left
-  after the previous attempt and the backoff delay. A request that times out is therefore not retried, and fails
-  with `NSF API <operation> failed (timed out)`.[^api-client] [^axios-retry] See [Errors](errors.md#retries).
+- The timeout of each attempt, in milliseconds. A request that times out is retried (see `NSF_API_MAX_RETRIES`),
+  and each retry gets the full timeout again. When the last attempt times out, the call fails with
+  `NSF API <operation> failed (timed out)`.[^api-client] [^axios-retry] See [Errors](errors.md#retries).
 
 ### NSF_API_MAX_RETRIES
 
 - **Default:** `2`, so at most three attempts.
-- Retries after the first attempt, for network errors, HTTP 429 and HTTP 5xx. Timeouts pass the retry condition
-  but are not retried in practice, because no time is left in the timeout budget. Cancelled requests are never
-  retried. `0` disables retries.[^api-client] [^install-guide] [^axios-retry]
+- Retries after the first attempt, for network errors, timeouts, HTTP 429 and HTTP 5xx. Each retry gets the full
+  `NSF_API_TIMEOUT_MS`. Cancelled requests are never retried. `0` disables retries.[^api-client] [^install-guide] [^axios-retry]
 - The backoff starts at 1000 ms and doubles for each retry (1000 ms, 2000 ms, ...). The 1000 ms base is fixed in the
   code; no variable sets it.[^api-client]
 
 ### NSF_API_CACHE_TTL_MS
 
 - **Default:** `300000` (5 minutes).
-- How long the merged result of a `search_by_pi` call with `includeCoPIs: true` stays cached, in milliseconds, so
-  paging through it does not fetch it again. `0` disables the cache. No other call is cached.[^api-client]
+- How long the two full result sets behind a `search_by_pi` call with `includeCoPIs: true` (the PI search and
+  the Co-PI search) stay cached, in milliseconds, so paging through the merged list does not fetch them again. `0` disables the cache. No other call is cached.[^api-client]
   [^install-guide]
 - The cache keeps at most about 100 entries; expired entries are removed when a new one is added, and failed fetches
   are never cached.[^api-client] See [search_by_pi](../tools/search-by-pi.md) and
@@ -187,7 +207,9 @@ All logs go to stderr, never stdout, because stdout carries the MCP protocol in 
 
 - **Default:** `info`. An empty value also gives the default.
 - The value is not validated and is case-sensitive. An unrecognized value such as `INFO` or `loud` does not fall
-  back to `info`: it turns off all log output, errors included.[^logger-source]
+  back to `info`: it turns off all console (stderr) output, errors included. With `NODE_ENV=production`,
+  `logs/error.log` still records errors, because that file transport sets its own `error` level; `logs/combined.log`
+  stays empty.[^logger-source]
 - The minimum level of the winston logger. README.md and INSTALL.md list `error`, `warn`, `info` and `debug`; the
   logger also sends `verbose` to stderr.[^logger-source] [^readme] [^install-guide]
 - `debug` adds a line for every NSF API request, with its URL and parameters, and for every retry.[^api-client]
@@ -205,9 +227,12 @@ All logs go to stderr, never stdout, because stdout carries the MCP protocol in 
 | File | Settings |
 |---|---|
 | `Dockerfile` | `NODE_ENV=production`, `LOG_LEVEL=info`, `HOST=0.0.0.0`, `PORT=3000`; the default command serves stdio[^dockerfile] |
-| `docker-compose.yml` | `NODE_ENV=production`, `MCP_TRANSPORT=http`, `HOST=0.0.0.0`, `LOG_LEVEL` from the shell (default `info`)[^docker-compose] |
+| `docker-compose.yml` | `NODE_ENV=production`, `MCP_TRANSPORT=http`, `HOST=0.0.0.0`, `LOG_LEVEL` from the shell (default `info`); the `nsf-awards-mcp-dev` service (profile `dev`) sets `NODE_ENV=development`, `MCP_TRANSPORT=http`, `HOST=0.0.0.0`, `LOG_LEVEL=debug`[^docker-compose] |
 | `docker-compose.override.yml` | Loaded automatically by `docker compose up`; overrides the `nsf-awards-mcp` service with `NODE_ENV=development`, `MCP_TRANSPORT=http`, `HOST=0.0.0.0`, `LOG_LEVEL=debug`, `DEBUG=*` and runs `npm run dev`[^docker-compose-override] [^install-guide] |
 | `.mcp.json` | `NODE_ENV=production`, `LOG_LEVEL=info` for the stdio server that Claude Code starts in this repository[^mcp-json] |
+| `deployment/systemd/nsf-awards-mcp.service` | `NODE_ENV=production`, `LOG_LEVEL=info`, `MCP_TRANSPORT=http`, `PORT=3000`; `HOST` is left at `127.0.0.1` for the nginx proxy, and `MCP_ALLOWED_HOSTS` is commented out, so requests that carry the public `Host` header get 403 until it is set[^systemd-unit] |
+| `deployment/gcp/cloud-run.yaml` | `NODE_ENV=production`, `LOG_LEVEL=info`, `PORT=3000`, `MCP_TRANSPORT=http`, `HOST=0.0.0.0`; `MCP_ALLOWED_HOSTS` is commented out[^cloud-run] |
+| `deployment/gcp/deploy.sh`, `deployment/aws/cloudformation.yaml` | `NODE_ENV=production`, `LOG_LEVEL=info`, `MCP_TRANSPORT=http`, on top of the image's `HOST` and `PORT`[^gcp-deploy] [^cloudformation] |
 | `tests/setup.ts` | `NODE_ENV=test`, `LOG_LEVEL=error`; without `NSF_LIVE=1`, also `NSF_API_BASE_URL=http://127.0.0.1:9/awardapi-service/v1`, `NSF_API_MAX_RETRIES=0` and `NSF_API_TIMEOUT_MS=2000`[^test-setup] |
 
 Because the Docker image sets `HOST=0.0.0.0`, the Host check is off in a container that runs in HTTP mode unless
@@ -251,3 +276,8 @@ A stdio client entry with a longer timeout and debug logging:
 [^install-guide]: Installation guide
 [^readme]: Project README
 [^axios-retry]: Locked dependency versions (axios-retry 4.5.0)
+[^package-json]: Package manifest and MCP SDK dependencies
+[^systemd-unit]: systemd service unit
+[^cloud-run]: Cloud Run service definition
+[^gcp-deploy]: Cloud Run deploy script
+[^cloudformation]: AWS CloudFormation template
