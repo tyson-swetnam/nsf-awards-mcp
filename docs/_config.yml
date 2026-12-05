@@ -1,0 +1,53 @@
+# Jekyll configuration for the GitHub Pages site.
+#
+# docs/ is an Open Knowledge Format (OKF) v0.3 bundle. This file and the
+# _layouts/, _includes/ and assets/ directories are assets of the bundle
+# (OKF section 3.2), not concepts. They only render it as a website: concept
+# files carry OKF frontmatter only, and the layout reads those keys.
+title: NSF Awards MCP Server
+description: >-
+  Documentation for the NSF Awards MCP server, an MCP server for the public
+  U.S. National Science Foundation Award API, published as an OKF v0.3 bundle.
+url: https://tyson-swetnam.github.io
+baseurl: /nsf-awards-mcp
+repository: tyson-swetnam/nsf-awards-mcp
+
+# Where the OKF source of each page lives, for "View OKF source" links
+okf_source_base: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/docs/
+
+markdown: kramdown
+kramdown:
+  input: GFM
+  hard_wrap: false
+  syntax_highlighter: rouge
+
+plugins:
+  - jekyll-relative-links
+  - jekyll-optional-front-matter
+  - jekyll-titles-from-headings
+  - jekyll-seo-tag
+
+# Turn file-relative links to other .md files into links to their pages
+relative_links:
+  enabled: true
+  collections: false
+
+# Subdirectory index.md and log.md files have no frontmatter (OKF sections 8
+# and 9); jekyll-optional-front-matter renders them anyway.
+optional_front_matter:
+  remove_originals: true
+
+titles_from_headings:
+  enabled: true
+  strip_title: false
+
+defaults:
+  - scope:
+      path: ''
+    values:
+      layout: default
+
+exclude:
+  - Gemfile
+  - Gemfile.lock
+  - vendor

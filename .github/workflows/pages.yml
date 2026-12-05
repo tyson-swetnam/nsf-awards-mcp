@@ -1,0 +1,93 @@
+name: Docs site
+
+# Validates docs/ as an Open Knowledge Format (OKF) v0.3 bundle, builds it
+# with GitHub Pages' Jekyll, and deploys it to GitHub Pages from main.
+# Pull requests that touch docs/ get the validation and build, not the deploy.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - '.github/workflows/pages.yml'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # OKF reference validator, pinned to a commit of the spec repository
+  OKF_REF: 527e81aff55992be21507e97004286789126f88c
+
+jobs:
+  build:
+    name: Validate and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Validate the OKF bundle
+        run: |
+          pip install --quiet 'pyyaml>=6,<7'
+          curl -fsSL "https://raw.githubusercontent.com/open-knowledge-format/open-knowledge-format/${OKF_REF}/skills/okf-generate/scripts/validate.py" \
+            -o "$RUNNER_TEMP/okf-validate.py"
+          python "$RUNNER_TEMP/okf-validate.py" docs --strict
+
+      - name: Check for Liquid syntax in the bundle
+        # Jekyll would execute it; OKF content must render as written
+        run: |
+          if grep -rnE '\{\{|\{%' docs --include='*.md'; then
+            echo "::error::Liquid syntax found in docs/*.md"
+            exit 1
+          fi
+
+      - name: Build with Jekyll
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./docs
+          destination: ./_site
+
+      - name: Check rendered links
+        # jekyll-relative-links rewrites links to concepts; a link still ending
+        # in .md points at a file that is not in the bundle
+        run: |
+          if grep -rnoE 'href="[^"#:]*\.md(#[^"]*)?"' _site --include='*.html'; then
+            echo "::error::Links to missing .md files in the built site"
+            exit 1
+          fi
+
+      # Also on pull requests: uploading does not deploy, and it checks the
+      # artifact step before the first deploy from main
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./_site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5

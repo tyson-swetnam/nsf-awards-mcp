@@ -1,0 +1,35 @@
+{%- comment -%}
+  Renders the `sources` provenance family (OKF section 5.1). Each entry gets
+  an anchor named after its `id`, the key that body footnotes cite.
+{%- endcomment -%}
+{%- if page.sources.resource -%}
+  {%- assign sources = "" | split: "" | push: page.sources -%}
+{%- else -%}
+  {%- assign sources = page.sources | default: empty -%}
+{%- endif -%}
+{%- if sources.size > 0 -%}
+<section class="concept-sources" aria-labelledby="sources-heading">
+  <h2 id="sources-heading">Sources</h2>
+  <ol>
+  {%- for source in sources -%}
+    {%- if source.resource -%}
+    <li{% if source.id %} id="source-{{ source.id }}"{% endif %}>
+      {%- assign source_scheme = source.resource | split: ":" | first | downcase -%}
+      {%- if source_scheme == "http" or source_scheme == "https" -%}
+        <a href="{{ source.resource }}">{{ source.title | default: source.resource }}</a>
+      {%- else -%}
+        {{ source.title | default: source.resource }} <code>{{ source.resource }}</code>
+      {%- endif -%}
+      {%- if source.id %} <code class="source-id">{{ source.id }}</code>{% endif -%}
+      {%- if source.author or source.last_modified -%}
+        <span class="source-signals">
+          {%- if source.author %} by <code>{{ source.author }}</code>{% endif -%}
+          {%- if source.last_modified %}, updated {{ source.last_modified | date: "%Y-%m-%d" }}{% endif -%}
+        </span>
+      {%- endif -%}
+    </li>
+    {%- endif -%}
+  {%- endfor -%}
+  </ol>
+</section>
+{%- endif -%}

@@ -10,6 +10,8 @@ Version 2.0.0. Upgrading from 1.x? See [Migrating from 1.x](#migrating-from-1x).
 
 ## Documentation
 
+The full documentation is published at **https://tyson-swetnam.github.io/nsf-awards-mcp/**. Its source is [`docs/`](docs/), an [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) (OKF) v0.3 bundle: Markdown pages with YAML frontmatter that record each page's type, sources and trust signals, so people and agents can read the same files.
+
 - [INSTALL.md](INSTALL.md): install from source or Docker, run over stdio or HTTP, configuration
 - [USAGE.md](USAGE.md): client setup and the full tool reference (parameters, result shapes, resources)
 - [DEVELOPMENT.md](DEVELOPMENT.md): project layout, tests (offline and live), code quality, adding tools

@@ -1,0 +1,28 @@
+{%- comment -%}
+  Sidebar navigation, built from the OKF concepts themselves: every page whose
+  frontmatter has a `type` (OKF section 3.2), grouped by directory. Index and
+  log files have no `type`, so they never appear as concepts.
+{%- endcomment -%}
+{%- assign concepts = site.pages | where_exp: "p", "p.type != nil" -%}
+{%- assign sections = "/|Start here;/guides/|Guides;/tools/|Tools;/resources/|Resources;/reference/|Reference;/nsf-api/|NSF Award API;/architecture/|Architecture;/development/|Development" | split: ";" -%}
+<ul class="nav-sections">
+{%- for section in sections -%}
+  {%- assign parts = section | split: "|" -%}
+  {%- assign dir = parts[0] -%}
+  {%- assign members = concepts | where: "dir", dir | sort: "title" -%}
+  {%- if members.size > 0 -%}
+  <li>
+    {%- if dir == "/" -%}
+      <span class="nav-heading">{{ parts[1] }}</span>
+    {%- else -%}
+      <a class="nav-heading" href="{{ dir | relative_url }}">{{ parts[1] }}</a>
+    {%- endif -%}
+    <ul>
+    {%- for p in members -%}
+      <li><a href="{{ p.url | relative_url }}"{% if p.url == page.url %} aria-current="page"{% endif %}>{{ p.title | default: p.name }}</a></li>
+    {%- endfor -%}
+    </ul>
+  </li>
+  {%- endif -%}
+{%- endfor -%}
+</ul>

@@ -1,0 +1,92 @@
+{%- comment -%}
+  Renders the OKF frontmatter of a concept (OKF sections 4.1 and 5): type,
+  title, description, lifecycle status, staleness, and the trust tier that
+  section 5.3 derives from the current `verified` events.
+{%- endcomment -%}
+
+{%- comment -%} A bare `verified` mapping counts as a one-item list (5.2) {%- endcomment -%}
+{%- if page.verified.by -%}
+  {%- assign events = "" | split: "" | push: page.verified -%}
+{%- else -%}
+  {%- assign events = page.verified | default: empty -%}
+{%- endif -%}
+
+{%- comment -%} Trust tier from current events only (5.3) {%- endcomment -%}
+{%- assign tier = "unverified" -%}
+{%- if page.generated.at -%}
+  {%- assign generated_at = page.generated.at | date: "%s" | plus: 0 -%}
+{%- else -%}
+  {%- assign generated_at = 0 -%}
+{%- endif -%}
+{%- for ev in events -%}
+  {%- if ev.by and ev.at -%}
+    {%- assign ev_at = ev.at | date: "%s" | plus: 0 -%}
+    {%- if ev_at >= generated_at -%}
+      {%- assign scheme = ev.by | slice: 0, 6 -%}
+      {%- if scheme == "human:" -%}
+        {%- assign tier = "human-reviewed" -%}
+      {%- elsif tier == "unverified" -%}
+        {%- assign tier = "machine-confirmed" -%}
+      {%- endif -%}
+    {%- endif -%}
+  {%- endif -%}
+{%- endfor -%}
+
+{%- assign status = page.status | default: "stable" -%}
+{%- assign now = site.time | date: "%s" | plus: 0 -%}
+
+<header class="concept-header">
+  <p class="concept-type">{{ page.type }}</p>
+  {%- if page.description -%}
+  <p class="concept-description">{{ page.description }}</p>
+  {%- endif -%}
+
+  <dl class="concept-meta">
+    <div>
+      <dt>Status</dt>
+      <dd><span class="pill pill-{{ status | slugify }}">{{ status }}</span></dd>
+    </div>
+    <div>
+      <dt>Trust tier</dt>
+      <dd><span class="pill pill-{{ tier }}" title="Derived from the verified events per OKF section 5.3">{{ tier }}</span></dd>
+    </div>
+    {%- if page.generated.by -%}
+    <div>
+      <dt>Generated</dt>
+      <dd><code>{{ page.generated.by }}</code>{% if page.generated.at %}, {{ page.generated.at | date: "%Y-%m-%d" }}{% endif %}</dd>
+    </div>
+    {%- endif -%}
+    {%- for ev in events -%}
+      {%- if ev.by and ev.at -%}
+    <div>
+      <dt>Verified</dt>
+      <dd><code>{{ ev.by }}</code>, {{ ev.at | date: "%Y-%m-%d" }}</dd>
+    </div>
+      {%- endif -%}
+    {%- endfor -%}
+    {%- if page.stale_after -%}
+      {%- assign stale_at = page.stale_after | date: "%s" | plus: 0 -%}
+    <div>
+      <dt>Review by</dt>
+      <dd>{{ page.stale_after | date: "%Y-%m-%d" }}{% if now >= stale_at %} <span class="pill pill-stale">stale</span>{% endif %}</dd>
+    </div>
+    {%- endif -%}
+    {%- if page.resource -%}
+    <div>
+      <dt>Resource</dt>
+      {%- assign resource_scheme = page.resource | split: ":" | first | downcase -%}
+      <dd>{% if resource_scheme == "http" or resource_scheme == "https" %}<a href="{{ page.resource }}"><code>{{ page.resource }}</code></a>{% else %}<code>{{ page.resource }}</code>{% endif %}</dd>
+    </div>
+    {%- endif -%}
+    {%- if page.tags -%}
+    <div>
+      <dt>Tags</dt>
+      <dd class="tags">{% for tag in page.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</dd>
+    </div>
+    {%- endif -%}
+  </dl>
+
+  {%- if status == "deprecated" and page.superseded_by -%}
+  <p class="notice">This page is deprecated. See <a href="{{ page.superseded_by | replace: '.md', '.html' | relative_url }}">its replacement</a>.</p>
+  {%- endif -%}
+</header>

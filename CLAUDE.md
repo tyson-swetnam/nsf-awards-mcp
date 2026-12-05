@@ -26,11 +26,13 @@ npm run type-check            # tsc for src (tsconfig.json) and tests (tsconfig.
 npm run format:check          # prettier check, as in CI; npm run format fixes it
 MCP_TRANSPORT=http PORT=3000 node build/index.js     # HTTP mode: /mcp and /health
 scripts/probe-nsf-api.sh [outdir]   # raw curl probes of API parameters (default outdir live-probe/, git-ignored)
+scripts/check-docs.sh [--build]     # validate docs/ as an OKF 0.3 bundle; --build renders it with Pages' Jekyll (Docker)
 ```
 
 CI (`.github/workflows/ci.yml`) gates on type-check, lint, prettier, test and build. It then smoke-tests
 the Docker image's MCP handshake over stdio and HTTP. `.github/workflows/live-api.yml` runs
-`test:live` weekly and on demand. For end-to-end checks, use the `/verify` skill
+`test:live` weekly and on demand. `.github/workflows/pages.yml` validates and builds `docs/`, and deploys it to
+GitHub Pages from `main`. For end-to-end checks, use the `/verify` skill
 (`.claude/skills/verify/SKILL.md`).
 
 ## Architecture
@@ -109,6 +111,19 @@ Request flow: `src/index.ts` (transport) → `src/server.ts` (`createServer` fac
     and every record satisfies the filter.
   - Never assert exact counts, because the data changes.
   - Fixture awards: 2632685 (full field set), 1114898 (has an outcomes report), 9307607 (no report).
+
+## Documentation site (`docs/`)
+
+`docs/` is an Open Knowledge Format (OKF) v0.3 bundle, rendered by Jekyll at
+https://tyson-swetnam.github.io/nsf-awards-mcp/. Keep it OKF-conformant:
+- A concept is a `.md` file whose frontmatter has `type`. Each records `sources` (GitHub URLs of the files its facts
+  come from), cites claims with footnotes whose labels are source ids, and has `generated: { by, at }`.
+- Never add `verified` or a `human:` actor unless that person confirmed the page and gave their id.
+- `index.md` (below the root) and `log.md` have no frontmatter. Add a dated `log.md` entry for each change.
+- Body links are file-relative `.md` links, because the site lives under `/nsf-awards-mcp/`. Never write `{{` or `{%`
+  (Liquid), and escape `|` in table cells.
+- When code behaviour changes, update the matching pages, then run `scripts/check-docs.sh`. The Jekyll layout in
+  `docs/_layouts/` and `docs/_includes/` renders the OKF frontmatter, so concept files need no Jekyll keys.
 
 ## NSF API Integration
 

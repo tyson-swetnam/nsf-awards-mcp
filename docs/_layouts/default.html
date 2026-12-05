@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% seo %}
+  <link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="site-header">
+    <a class="site-title" href="{{ '/' | relative_url }}">{{ site.title }}</a>
+    <span class="site-badge" title="This site is an Open Knowledge Format bundle">OKF 0.3</span>
+    <a class="site-repo" href="https://github.com/{{ site.repository }}">GitHub</a>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" aria-label="Documentation">
+      {% include nav.html %}
+    </nav>
+
+    <main id="content" class="content">
+      {% if page.okf_version and page.type == nil %}
+        <header class="home-header">
+          <h1>{{ page.title | default: site.title }}</h1>
+          <p class="concept-description">{{ page.description | default: site.description }}</p>
+          <p class="home-note">
+            These pages are an <a href="https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md">Open Knowledge Format</a>
+            v{{ page.okf_version }} bundle: each page is a Markdown file in
+            <a href="https://github.com/{{ site.repository }}/tree/main/docs"><code>docs/</code></a>
+            with YAML frontmatter recording its type, sources and trust signals, so people and agents can read the same files.
+          </p>
+        </header>
+      {% endif %}
+
+      <article class="markdown-body">
+        {%- comment -%}
+          On a concept page, show the OKF frontmatter panel right after the
+          body's first heading (the page title), or at the top if it has none.
+        {%- endcomment -%}
+        {%- if page.type and content contains "</h1>" -%}
+          {%- assign title_html = content | split: "</h1>" | first | append: "</h1>" -%}
+          {{ title_html }}
+          {% include concept-header.html %}
+          {{ content | remove_first: title_html }}
+        {%- elsif page.type -%}
+          {% include concept-header.html %}
+          {{ content }}
+        {%- else -%}
+          {{ content }}
+        {%- endif -%}
+      </article>
+
+      {% if page.type %}
+        {% include concept-sources.html %}
+      {% endif %}
+
+      <footer class="page-footer">
+        <a href="{{ site.okf_source_base }}{{ page.path }}">View OKF source</a>
+        <span aria-hidden="true">·</span>
+        <a href="{{ '/log.html' | relative_url }}">Change log</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md">OKF v0.3 specification</a>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>
