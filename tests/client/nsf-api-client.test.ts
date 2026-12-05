@@ -340,8 +340,8 @@ describe('NSFApiClient', () => {
         });
       });
 
-      // TODO(src bug): prepareParams checks for '' before trimming, so a
-      // whitespace-only value is trimmed to '' and sent as `awardeeName=`.
+      // Regression: prepareParams once checked for '' before trimming, so a
+      // whitespace-only value was sent as `awardeeName=`.
       it('drops whitespace-only params', async () => {
         const { client, mock } = setup();
         mock.onGet('/awards.json').reply(200, page([]));
@@ -409,8 +409,8 @@ describe('NSFApiClient', () => {
         expect(mock.history.get).toHaveLength(0);
       });
 
-      // TODO(src bug): normalizeToNSFDate rolls "02/30/2024" over to
-      // "03/01/2024" (via new Date()), so the filter silently shifts.
+      // Regression: "02/30/2024" was once rolled over to "03/01/2024" (via
+      // new Date()), silently shifting the filter.
       it('throws on an impossible mm/dd/yyyy date instead of rolling it over', async () => {
         const { client, mock } = setup();
         mock.onGet('/awards.json').reply(200, page([]));
@@ -527,6 +527,23 @@ describe('NSFApiClient', () => {
           'NSF API search failed (timed out)'
         );
         expect(mock.history.get).toHaveLength(2);
+      });
+
+      it('gives each retry the full timeout', async () => {
+        // The first attempt fails only after using up more than the timeout.
+        // With a shared budget (axios-retry's default) it would not be retried.
+        const { client, mock } = setup({ maxRetries: 1, retryDelay: 1, timeout: 100 });
+        mock
+          .onGet('/awards.json')
+          .replyOnce(() => new Promise((resolve) => setTimeout(() => resolve([503]), 150)))
+          .onGet('/awards.json')
+          .replyOnce(200, fixture('search-wildfire-page.json'));
+
+        const result = await client.searchAwards({ keyword: 'x' });
+
+        expect(result.totalResults).toBe(981);
+        expect(mock.history.get).toHaveLength(2);
+        expect(mock.history.get[1].timeout).toBe(100);
       });
 
       it('retries a connection reset and reports its message', async () => {
@@ -1021,8 +1038,8 @@ describe('parseResponse', () => {
     );
   });
 
-  // TODO(src bug): xml2js resolves '' to null, so parseResponse returns null
-  // and callers crash with "Cannot read properties of null (reading 'response')".
+  // Regression: xml2js resolves '' to null, which once reached callers and
+  // crashed them with "Cannot read properties of null (reading 'response')".
   it('rejects an empty body', async () => {
     await expect(parseResponse('')).rejects.toThrow('Failed to parse NSF API response');
   });
@@ -1047,7 +1064,7 @@ describe('parseResponse', () => {
     expect(result.hasMore).toBe(false);
   });
 
-  // TODO(src bug): xml2js yields strings, so metadata.totalCount "1" is
+  // Regression: xml2js yields strings, so metadata.totalCount "1" was once
   // returned as totalResults without conversion to a number.
   it('returns a numeric totalResults for an XML body', async () => {
     const { client, mock } = setup();

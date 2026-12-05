@@ -234,6 +234,6 @@ export interface NSFSearchParams {
   ExpiredAwards?: boolean;
   /** 0-based record offset */
   offset?: number;
-  /** Results per page, max 25 */
+  /** Results per page (the client clamps tool pages to 25; the API serves more) */
   rpp?: number;
 }

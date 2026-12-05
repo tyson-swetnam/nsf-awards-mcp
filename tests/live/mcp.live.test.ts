@@ -287,10 +287,9 @@ function describeTools(era: Era): void {
         expect(hint).toMatch(/caps counts and paging at 10,000/);
       });
 
-      // TODO(src bug): offset 9990 is valid input (offset max 9999) but the API
-      // answers offset + rpp > 10000 with a FATAL AwardAPI-004 notification,
-      // which the client ignores (it only checks notificationType "ERROR"). The
-      // tool then reports 0 awards with totalResults 9990 and capped false.
+      // offset 9990 is valid input (offset max 9999), but the API answers
+      // offset + rpp > 10000 with a FATAL AwardAPI-004 notice and no records.
+      // The client shortens the page to end at record 10000.
       it('a page crossing the 10000 cap returns the last records or an error', async () => {
         const result = await client.callTool({
           name: 'search_nsf_awards',

@@ -34,9 +34,11 @@ export function toNSFDateFormat(date: Date | string | number): string {
     throw new Error(`Invalid date: ${String(date)}`);
   }
 
+  // A string with a time and an explicit zone names an instant: use its UTC
+  // day. The time may follow a "T" or a space (yyyy-mm-dd HH:MM...).
   const utc =
     typeof date === 'number' ||
-    (typeof date === 'string' && /T.*(Z|[+-]\d{2}:?\d{2})$/i.test(date.trim()));
+    (typeof date === 'string' && /(T|\d \d{2}:\d{2}).*(Z|[+-]\d{2}:?\d{2})$/i.test(date.trim()));
 
   const month = String((utc ? dateObj.getUTCMonth() : dateObj.getMonth()) + 1).padStart(2, '0');
   const day = String(utc ? dateObj.getUTCDate() : dateObj.getDate()).padStart(2, '0');

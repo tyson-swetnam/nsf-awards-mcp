@@ -108,11 +108,9 @@ live('NSF Award API (live) via NSFApiClient', () => {
       expect(result.hasMore).toBe(false);
     });
 
-    // TODO(src bug): the API answers offset + rpp > 10000 with a FATAL
-    // AwardAPI-004 serviceNotification (HTTP 200, no metadata). The client only
-    // treats notificationType "ERROR" as a failure, so this comes back as an
-    // empty page with totalResults 9990 and hasMore false. It should either
-    // shrink rpp to the 10 records left under the cap or throw.
+    // The API answers offset + rpp > 10000 with a FATAL AwardAPI-004
+    // serviceNotification (HTTP 200, no records). The client shortens rpp to
+    // the records left under the cap, and treats FATAL notices as errors.
     it('a page that crosses the 10000 cap returns the remaining records or throws', async () => {
       let result;
       try {

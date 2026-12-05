@@ -4,12 +4,14 @@
  *
  * - dates are normalized to mm/dd/yyyy (invalid dates throw rather than
  *   silently dropping the filter)
- * - rpp is clamped to 25
+ * - rpp is clamped to 1..25 for tool pages (larger for searchAllPages) and
+ *   never reaches past record 10000
  * - multi-word values in phrase fields are quoted
  * - HTTP-200 `serviceNotification` errors become thrown errors
  * - a single `award` object is treated as a one-element list
  * - records are normalized (numbers, booleans, parsed people)
- * - network/5xx/429 failures are retried with exponential backoff
+ * - network errors, timeouts, 5xx and 429 are retried with exponential
+ *   backoff; each attempt gets the full timeout
  */
 
 import axios, { AxiosError, AxiosInstance } from 'axios';
@@ -30,7 +32,10 @@ import { VERSION } from '../version.js';
 
 export const NSF_API_BASE_URL = 'https://www.research.gov/awardapi-service/v1';
 
-/** The API serves at most this many records per page */
+/**
+ * Page size for tool searches, kept small so results fit in a model's context.
+ * The API itself serves larger pages (rpp=250 verified); searchAllPages uses them.
+ */
 export const NSF_MAX_PAGE_SIZE = 25;
 
 /** The API reports at most this many matches and serves no record past it */
@@ -120,6 +125,10 @@ export class NSFApiClient {
 
     axiosRetry(this.client, {
       retries: maxRetries,
+      // Give each attempt the full timeout. With the default (false) the
+      // timeout is one budget for all attempts, so a timed-out request would
+      // never be retried.
+      shouldResetTimeout: true,
       retryDelay: (retryCount) => {
         const delay = retryDelay * 2 ** (retryCount - 1);
         logger.debug('Retrying NSF API request', { retryCount, delay });
