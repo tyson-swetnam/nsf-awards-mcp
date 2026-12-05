@@ -66,6 +66,13 @@ spec:
           value: "info"
         - name: PORT
           value: "3000"
+        - name: MCP_TRANSPORT
+          value: "http"
+        - name: HOST
+          value: "0.0.0.0"
+        # Set to the service's public hostname to enable Host header checks
+        # - name: MCP_ALLOWED_HOSTS
+        #   value: "nsf-awards-mcp-xxxxx.a.run.app"
         - name: GOOGLE_CLOUD_PROJECT
           valueFrom:
             metadataResourceRef:

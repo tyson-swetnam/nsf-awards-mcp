@@ -1,97 +1,39 @@
 /**
- * MCP tool: get_award_details
- * Retrieve complete award information by ID
+ * MCP tool: get_award_details. One award's full record.
  */
 
-import { GetAwardDetailsSchema, ToolResponse } from '../types/mcp-tools.types.js';
-import { NSFAward } from '../types/nsf-api.types.js';
+import { AwardDetailsOutputSchema, GetAwardDetailsSchema } from '../types/mcp-tools.types.js';
 import { nsfApiClient } from '../client/nsf-api-client.js';
-import { logger } from '../utils/logger.js';
+import { PUBLICATION_FIELDS } from '../utils/normalize.js';
+import { NotFoundError, type ToolDefinition } from './shared.js';
 
-/**
- * Get Award Details Tool
- */
-export const getAwardDetailsTool = {
+export const getAwardDetailsTool: ToolDefinition<
+  typeof GetAwardDetailsSchema,
+  typeof AwardDetailsOutputSchema
+> = {
   name: 'get_award_details',
   title: 'Get NSF Award Details',
-  description: 'Get detailed information about a specific NSF award by its ID',
+  description:
+    'Get the full record of one NSF award by ID: abstract, PI and Co-PIs, institution, program, dates, amounts, yearly obligations and status. ' +
+    'Publications are omitted unless includePublications is true; use get_project_outcomes for the outcomes report (hasOutcomesReport says whether one exists).',
   inputSchema: GetAwardDetailsSchema,
-  handler: async (input: unknown): Promise<ToolResponse<NSFAward>> => {
-    const startTime = Date.now();
-
-    try {
-      // Validate input
-      const validatedInput = GetAwardDetailsSchema.parse(input);
-
-      logger.info('Executing get_award_details', { awardId: validatedInput.awardId });
-
-      // Fetch award details
-      const award = await nsfApiClient.getAwardDetails(validatedInput.awardId);
-
-      if (!award) {
-        logger.warn('Award not found', { awardId: validatedInput.awardId });
-
-        return {
-          success: false,
-          error: {
-            code: 'AWARD_NOT_FOUND',
-            message: `No award found with ID: ${validatedInput.awardId}`
-          }
-        };
-      }
-
-      // Filter out abstract if not requested
-      if (!validatedInput.includeAbstract && award.abstractText) {
-        const { abstractText: _abstractText, ...awardWithoutAbstract } = award;
-        const executionTime = Date.now() - startTime;
-
-        logger.info('get_award_details completed', {
-          awardId: validatedInput.awardId,
-          executionTime
-        });
-
-        return {
-          success: true,
-          data: awardWithoutAbstract,
-          metadata: {
-            totalResults: 1,
-            offset: 0,
-            limit: 1,
-            hasMore: false,
-            executionTime
-          }
-        };
-      }
-
-      const executionTime = Date.now() - startTime;
-
-      logger.info('get_award_details completed', {
-        awardId: validatedInput.awardId,
-        executionTime
-      });
-
-      return {
-        success: true,
-        data: award,
-        metadata: {
-          totalResults: 1,
-          offset: 0,
-          limit: 1,
-          hasMore: false,
-          executionTime
-        }
-      };
-    } catch (error) {
-      logger.error('get_award_details failed', { error });
-
-      return {
-        success: false,
-        error: {
-          code: 'GET_DETAILS_FAILED',
-          message: error instanceof Error ? error.message : 'Unknown error occurred',
-          details: error
-        }
-      };
+  outputSchema: AwardDetailsOutputSchema,
+  handler: async (input, ctx) => {
+    const award = await nsfApiClient.getAward(input.awardId, { signal: ctx?.signal });
+    if (!award) {
+      throw new NotFoundError(`No NSF award found with ID ${input.awardId}`);
     }
+
+    const record: Record<string, unknown> = { ...award };
+    delete record.projectOutComesReport;
+    if (!input.includeAbstract) {
+      delete record.abstractText;
+    }
+    if (!input.includePublications) {
+      for (const field of PUBLICATION_FIELDS) {
+        delete record[field];
+      }
+    }
+    return { award: record };
   }
 };

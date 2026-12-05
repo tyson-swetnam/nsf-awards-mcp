@@ -1,736 +1,229 @@
-# Developer Documentation
+# Developer Guide
 
-Complete guide for developers who want to contribute to or modify the NSF Awards MCP Server.
+How the NSF Awards MCP Server is put together, how to test it, and how to change it.
 
-## Table of Contents
+## Contents
 
-- [Prerequisites](#prerequisites)
-- [Quick Start](#quick-start)
-- [Development Setup](#development-setup)
-- [Project Structure](#project-structure)
-- [Architecture Decisions](#architecture-decisions)
-- [Building the Project](#building-the-project)
-- [Running in Development Mode](#running-in-development-mode)
+- [Setup](#setup)
+- [Scripts](#scripts)
+- [Project layout](#project-layout)
+- [Architecture](#architecture)
 - [Testing](#testing)
-- [Code Quality](#code-quality)
+- [Code quality](#code-quality)
+- [Adding or changing a tool](#adding-or-changing-a-tool)
+- [Releasing](#releasing)
 - [Troubleshooting](#troubleshooting)
-- [Platform-Specific Instructions](#platform-specific-instructions)
 - [Contributing](#contributing)
 
-## Prerequisites
+## Setup
 
-### Required Software
-
-- **Node.js**: Version 18.x or higher (LTS recommended)
-  - Check version: `node --version`
-  - Download from: https://nodejs.org/
-
-- **npm**: Version 9.x or higher (usually included with Node.js)
-  - Check version: `npm --version`
-
-- **Git**: For version control
-  - Check version: `git --version`
-  - Download from: https://git-scm.com/
-
-### Optional but Recommended
-
-- **TypeScript knowledge**: Familiarity with TypeScript 5.x
-- **MCP understanding**: Basic knowledge of Model Context Protocol
-- **VS Code**: Recommended editor with TypeScript support
-- **nvm/fnm**: Node version manager for managing multiple Node.js versions
-
-### Verify Prerequisites
-
-Run these commands to verify your setup:
+Requires Node.js 20 or later (CI uses 22).
 
 ```bash
-node --version    # Should be v18.x or higher
-npm --version     # Should be 9.x or higher
-git --version     # Any recent version
-```
-
-## Quick Start
-
-Get up and running in 5 minutes:
-
-```bash
-# 1. Clone the repository
-git clone https://github.com/yourusername/nsf-awards-mcp.git
+git clone https://github.com/tyson-swetnam/nsf-awards-mcp.git
 cd nsf-awards-mcp
-
-# 2. Install dependencies
 npm install
-
-# 3. Build the project
 npm run build
-
-# 4. Run tests (optional)
 npm test
-
-# 5. Start in development mode
-npm run dev
 ```
 
-## Development Setup
+The project is an ES module package (`"type": "module"`) compiled by `tsc` with `module: NodeNext` from `src/` to `build/`. Relative imports in `src/` therefore end in `.js`.
 
-### 1. Clone the Repository
+## Scripts
 
-**Via HTTPS:**
-```bash
-git clone https://github.com/yourusername/nsf-awards-mcp.git
-cd nsf-awards-mcp
-```
+| Command                 | What it does                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------ |
+| `npm run build`         | Compile `src/` to `build/` (`tsc`)                                             |
+| `npm run dev`           | Run `src/index.ts` with `tsx watch` (stdio; add `MCP_TRANSPORT=http` for HTTP) |
+| `npm start`             | `node build/index.js`                                                          |
+| `npm test`              | Offline Jest suite (API mocked)                                                |
+| `npm run test:watch`    | Jest in watch mode                                                             |
+| `npm run test:live`     | Build, then run the live tests against the real NSF API (`NSF_LIVE=1`)         |
+| `npm run validate:live` | Fast live smoke run of the built server (`scripts/validate-live.mjs`)          |
+| `npm run lint`          | `eslint src/**/*.ts`                                                           |
+| `npm run type-check`    | `tsc --noEmit`                                                                 |
+| `npm run format`        | `prettier --write "src/**/*.ts"`                                               |
 
-**Via SSH:**
-```bash
-git clone git@github.com:yourusername/nsf-awards-mcp.git
-cd nsf-awards-mcp
-```
-
-### 2. Install Dependencies
-
-```bash
-npm install
-```
-
-This will install:
-- Production dependencies (MCP SDK, axios, winston, etc.)
-- Development dependencies (TypeScript, Jest, ESLint, etc.)
-
-**Common installation issues:**
-
-- **Permission errors on Linux/macOS**: Use `sudo` carefully or fix npm permissions
-- **Network issues**: Try `npm install --registry=https://registry.npmjs.org/`
-- **Lock file conflicts**: Delete `node_modules` and `package-lock.json`, then reinstall
-
-### 3. Configure TypeScript
-
-The project comes with a pre-configured `tsconfig.json`. Key settings:
-
-```json
-{
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "NodeNext",
-    "outDir": "./build",
-    "rootDir": "./src",
-    "strict": true
-  }
-}
-```
-
-### 4. Set Up Your Editor
-
-**VS Code (Recommended):**
-
-Install these extensions:
-- ESLint (`dbaeumer.vscode-eslint`)
-- Prettier (`esbenp.prettier-vscode`)
-- TypeScript and JavaScript Language Features (built-in)
-
-**VS Code settings** (`.vscode/settings.json`):
-```json
-{
-  "editor.formatOnSave": true,
-  "editor.defaultFormatter": "esbenp.prettier-vscode",
-  "eslint.validate": ["javascript", "typescript"],
-  "typescript.tsdk": "node_modules/typescript/lib"
-}
-```
-
-## Project Structure
+## Project layout
 
 ```
-nsf-awards-mcp/
-├── src/                          # Source TypeScript files
-│   ├── index.ts                  # MCP server entry point
-│   ├── client/                   # NSF API HTTP client
-│   │   └── nsf-api-client.ts     # Axios-based API client
-│   ├── tools/                    # MCP tool implementations
-│   │   ├── index.ts              # Tool exports
-│   │   ├── search-awards.ts      # Award search tool
-│   │   ├── get-award-details.ts  # Award details tool
-│   │   ├── get-project-outcomes.ts # Project outcomes tool
-│   │   ├── search-by-institution.ts # Institution search
-│   │   └── search-by-pi.ts       # PI search tool
-│   ├── types/                    # TypeScript type definitions
-│   │   ├── nsf-api.types.ts      # NSF API types
-│   │   └── mcp-tools.types.ts    # MCP tool types
-│   └── utils/                    # Utility functions
-│       ├── logger.ts             # Winston logger
-│       └── date-utils.ts         # Date formatting
-├── build/                        # Compiled JavaScript (gitignored)
-├── tests/                        # Test files
-├── node_modules/                 # Dependencies (gitignored)
-├── package.json                  # Project metadata
-├── tsconfig.json                 # TypeScript configuration
-├── jest.config.js                # Jest configuration
-├── .eslintrc.js                  # ESLint configuration
-└── README.md                     # User documentation
+src/
+  index.ts                 Entry point: stdio by default, HTTP with --http or MCP_TRANSPORT=http
+  server.ts                createServer(): McpServer with SERVER_INFO and SERVER_INSTRUCTIONS,
+                           the 5 tools and 2 resource templates; toCallToolResult(), pagingHint()
+  http.ts                  createHttpApp() / startHttpServer(): /mcp, GET /health, Host/Origin
+                           checks; httpOptionsFromEnv()
+  version.ts               PACKAGE_NAME and VERSION, read from package.json (single version source)
+  client/
+    nsf-api-client.ts      NSFApiClient: all NSF API quirks, retries, normalization, cache
+  tools/
+    shared.ts              ToolDefinition, NotFoundError, shapeAward, statusParams, buildSearchOutput
+    search-awards.ts       search_nsf_awards (toSearchParams maps tool args to API params)
+    search-by-institution.ts
+    search-by-pi.ts        includes the PI + Co-PI merge (namesPerson, byStartDateDesc)
+    get-award-details.ts
+    get-project-outcomes.ts
+    index.ts               exports every tool
+  types/
+    mcp-tools.types.ts     Zod input schemas (with range checks) and output schemas
+    nsf-api.types.ts       RawNSFAward (as the API sends it), NSFAward (normalized), params
+  utils/
+    normalize.ts           normalizeAward, parsePerson, toSummary, SUMMARY_FIELDS, PUBLICATION_FIELDS,
+                           pickFields, parseFieldList
+    date-utils.ts          normalizeToNSFDate and friends (time-zone independent)
+    html-utils.ts          htmlToText for outcome reports
+    logger.ts              winston logger, stderr only
+tests/
+  client/ tools/ server/ utils/   offline unit tests
+  live/                    live API tests (only run by npm run test:live)
+  fixtures/                real, trimmed NSF API responses
+  support/                 Jest stand-ins (version.ts)
+  setup.ts                 mocks the logger globally
+scripts/
+  validate-live.mjs        live smoke run of the built server
+  probe-nsf-api.sh         raw API probes behind the documented API behaviour
+deployment/                Cloud Run, AWS, nginx and systemd examples
 ```
 
-### Key Files Explained
+## Architecture
 
-- **`src/index.ts`**: MCP server setup, tool registration, and stdio transport
-- **`src/client/nsf-api-client.ts`**: HTTP client with retry logic and error handling
-- **`src/tools/*.ts`**: Individual tool implementations following MCP spec
-- **`src/types/*.ts`**: Type definitions for type safety and autocomplete
-- **`src/utils/logger.ts`**: Centralized logging configuration
+**One server factory, two transports.** `createServer()` in `server.ts` builds a complete `McpServer` and has no process or transport concerns. `index.ts` hands the factory to `serveStdio` from `@modelcontextprotocol/server/stdio`; `http.ts` hands it to `createMcpHandler` and serves it through `toNodeHandler` from `@modelcontextprotocol/node`. The SDK (2.4) picks the protocol era per connection: 2026-07-28 clients negotiate with `server/discover`, 2025-11-25 clients with `initialize`, and both get identical tools.
 
-## Architecture Decisions
+**Tools are plain definitions.** Each tool module exports a `ToolDefinition` (`name`, `title`, `description`, `inputSchema`, `outputSchema`, `handler`). `server.ts` registers them with read-only annotations. The SDK validates arguments against the Zod input schema and applies defaults before the handler runs, so handlers receive complete, typed input. A handler returns data matching its output schema or throws; `toCallToolResult()` turns data into `{ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }, pagingHint?] }`, and a thrown error into `{ isError: true, content: [{ type: 'text', text: message }] }`. The paging hint is added only for search envelopes.
 
-### Output Format: JSON Only
+**The client owns the API's quirks** so tools see clean records:
 
-**All MCP tool outputs use JSON format exclusively.**
+- dates normalized to `mm/dd/yyyy` (an invalid date throws instead of silently dropping the filter)
+- `rpp` clamped to 1-25; empty parameters dropped
+- multi-word `awardeeName`, `perfLocation` and `fundProgramName` wrapped in quotes (the API otherwise matches any word)
+- HTTP-200 `serviceNotification` errors (`AwardAPI-002`) thrown as errors
+- a 404 or an empty `award` list for a single award mapped to `null` (tools turn that into `NotFoundError`)
+- records passed through `normalizeAward()` (numbers, booleans, parsed people, `piMiddleInitial`, `hasOutcomesReport`)
+- retries via `axios-retry` for network errors, timeouts, 5xx and 429, never for cancellations; tool calls pass the request's `AbortSignal`
+- `searchAllPages()` fetches a whole search (refusing more than 250 matches): a first page of 25 to learn the total, then the remainder in one larger request (the API serves pages above 25 when asked). It caches the result for `cacheTtlMs` and shares one fetch between concurrent callers, so a caller's cancellation only abandons its own wait. Only the `includeCoPIs` merge uses it.
 
-**Rationale:**
-- AI language models work best with structured JSON data
-- JSON is easily parsed, validated, and transformed
-- Enables consistent data handling across all tools
-- Better than XML or plain text for LLM consumption
+`CLAUDE.md` records the verified live API behaviour (accepted parameter names, quoting rules per field, the 10,000 cap). Check new parameters against the live API before relying on them; `scripts/probe-nsf-api.sh` shows how.
 
-**Implementation:**
-```typescript
-// All tool handlers should return JSON-stringified results
-return {
-  content: [
-    {
-      type: 'text',
-      text: JSON.stringify(result, null, 2) // Pretty-printed JSON
-    }
-  ]
-};
-```
-
-**Benefits:**
-- **Consistency**: All tools return data in the same format
-- **Parseability**: LLMs can easily extract specific fields
-- **Extensibility**: New fields can be added without breaking existing parsers
-- **Human-readable**: Pretty-printing (2-space indent) makes debugging easier
-
-**NSF API Integration:**
-- NSF API supports both JSON and XML responses
-- We exclusively use JSON (`format=json` parameter)
-- Avoids complexity of XML parsing
-- Maps directly to TypeScript types
-
-### Type Safety
-
-All API responses and tool arguments use TypeScript interfaces and Zod schemas for runtime validation.
-
-### Error Handling
-
-Errors are wrapped in MCP-compliant error objects with descriptive messages.
-
-## Building the Project
-
-### Standard Build
-
-```bash
-npm run build
-```
-
-This command:
-1. Runs TypeScript compiler (`tsc`)
-2. Outputs compiled JavaScript to `build/` directory
-3. Generates source maps and type declarations
-4. Reports any TypeScript errors
-
-### Watch Mode Build
-
-For active development:
-
-```bash
-npm run build -- --watch
-```
-
-This will rebuild automatically when you save changes.
-
-### Type Checking Without Building
-
-```bash
-npm run type-check
-```
-
-This checks for TypeScript errors without generating output files.
-
-### Clean Build
-
-```bash
-# Remove build directory
-rm -rf build/
-
-# Rebuild from scratch
-npm run build
-```
-
-## Running in Development Mode
-
-### Development Server with Auto-Reload
-
-```bash
-npm run dev
-```
-
-This uses `tsx` to:
-- Run TypeScript directly without compilation
-- Watch for file changes
-- Automatically restart on changes
-- Show detailed error messages
-
-### Testing Locally
-
-To test the MCP server locally without integrating with a client:
-
-```bash
-# Run the built server
-npm start
-
-# Or run directly
-node build/index.js
-```
-
-The server will communicate via stdio (standard input/output).
-
-### Debug Mode
-
-Enable verbose logging:
-
-```bash
-LOG_LEVEL=debug npm run dev
-```
-
-Or set environment variable:
-
-**Linux/macOS:**
-```bash
-export LOG_LEVEL=debug
-npm run dev
-```
-
-**Windows (PowerShell):**
-```powershell
-$env:LOG_LEVEL="debug"
-npm run dev
-```
-
-**Windows (Command Prompt):**
-```cmd
-set LOG_LEVEL=debug
-npm run dev
-```
+**Output shaping** lives in `tools/shared.ts`: `shapeAward()` returns a summary (`toSummary`), the full record, or a `printFields` projection; `buildSearchOutput()` builds the envelope (`awards`, `totalResults`, `offset`, `limit`, `returned`, `hasMore`, `nextOffset`, `capped`, `pageSummary`).
 
 ## Testing
 
-### Running Tests
+### Offline suite
 
 ```bash
-# Run all tests
-npm test
-
-# Run in watch mode (re-runs on changes)
-npm run test:watch
-
-# Run with coverage report
-npm test -- --coverage
-
-# Run specific test file
-npm test -- date-utils.test.ts
-
-# Run tests matching pattern
-npm test -- --testNamePattern="should format date"
+npm test                                   # everything under tests/ except live tests
+npx jest tests/tools/search-by-pi.test.ts  # one file
+npx jest -t "includeCoPIs"                 # tests whose name matches
+npm test -- --coverage                     # coverage report in coverage/
 ```
 
-### Test Structure
+Jest runs through `ts-jest` as CommonJS (`jest.config.cjs`). `src/version.ts` uses `import.meta`, so a `moduleNameMapper` swaps in `tests/support/version.ts`, which reads the same `package.json`. `tests/setup.ts` mocks the logger.
 
-Tests are organized to mirror the source structure:
+Conventions:
 
-```
-tests/
-├── client/
-│   └── nsf-api-client.test.ts
-├── tools/
-│   ├── search-awards.test.ts
-│   ├── get-award-details.test.ts
-│   └── ...
-└── utils/
-    └── date-utils.test.ts
-```
+- **Build test data from fixtures.** `tests/fixtures/` holds real, trimmed API responses (award 1114898 with an outcomes report and Co-PIs, a former Co-PI, 9307607 without a report, a 3-award search page, a missing award, an `AwardAPI-002` error, an XML page). Use `normalizeAward(fixture.response.award[0])` so mocks carry real shapes; hand-written numeric amounts once hid a string-concatenation bug.
+- **Mock at the client boundary.** For tool and server tests, `jest.spyOn(nsfApiClient, 'searchAwards' | 'searchAllPages' | 'getAward' | 'getProjectOutcomes')`. Don't automock the client module; that also mocks constants such as `NSF_RESULT_CAP`.
+- **Mock HTTP for client tests** with `axios-mock-adapter` on the client's private axios instance:
 
-### Writing Tests
+  ```ts
+  import MockAdapter from 'axios-mock-adapter';
+  import type { AxiosInstance } from 'axios';
+  import { NSFApiClient } from '../../src/client/nsf-api-client';
 
-Example test structure:
+  const client = new NSFApiClient({ maxRetries: 0, cacheTtlMs: 0 });
+  const mock = new MockAdapter((client as unknown as { client: AxiosInstance }).client);
+  mock.onGet('/awards.json').reply(200, fixture);
+  ```
 
-```typescript
-import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import MockAdapter from 'axios-mock-adapter';
-import { NSFApiClient } from '../src/client/nsf-api-client';
+- **Parse before calling a handler.** Handlers expect validated input, so call `Schema.parse(input)` first (or pass a complete object).
+- **Drive the real server in-process** with `InMemoryTransport` and `McpServer` from `@modelcontextprotocol/server` and `Client` from `@modelcontextprotocol/client`, or `createHttpApp()` on an ephemeral port with `StreamableHTTPClientTransport`.
 
-describe('NSFApiClient', () => {
-  let client: NSFApiClient;
-  let mock: MockAdapter;
-
-  beforeEach(() => {
-    client = new NSFApiClient();
-    mock = new MockAdapter(client.axios);
-  });
-
-  afterEach(() => {
-    mock.restore();
-  });
-
-  it('should fetch awards successfully', async () => {
-    // Test implementation
-  });
-});
-```
-
-### Coverage Goals
-
-Aim for:
-- Overall coverage: >80%
-- Critical paths (API client, tools): >90%
-- Utility functions: 100%
-
-## Code Quality
-
-### Linting
+### Live tests
 
 ```bash
-# Run ESLint
-npm run lint
-
-# Fix auto-fixable issues
-npm run lint -- --fix
+npm run test:live       # builds, then runs the live tests against the real NSF API (NSF_LIVE=1)
+npm run validate:live   # after npm run build: quick end-to-end smoke run over stdio
 ```
 
-### Formatting
+Live tests need network access and are skipped by `npm test`. The weekly workflow `.github/workflows/live-api.yml` runs them in CI to catch upstream API changes. Known-good fixtures: award 2632685 (full field set), 1114898 (has a Project Outcomes Report), 9307607 (no report).
+
+For ad-hoc end-to-end checks of the built server with a real MCP client (stdio and HTTP), see `.claude/skills/verify/SKILL.md`.
+
+## Code quality
+
+CI (`.github/workflows/ci.yml`, Node 22) runs, in order:
 
 ```bash
-# Format code with Prettier
-npm run format
-
-# Check formatting without changes
-npm run format -- --check
-```
-
-### Pre-commit Checks
-
-Before committing, ensure:
-
-```bash
-# 1. Type check passes
+npm ci
 npm run type-check
-
-# 2. Tests pass
-npm test
-
-# 3. Linting passes
 npm run lint
-
-# 4. Code is formatted
-npm run format
-```
-
-### Git Hooks (Optional)
-
-Set up automatic checks with husky:
-
-```bash
-npm install --save-dev husky lint-staged
-
-# Initialize husky
-npx husky init
-
-# Add pre-commit hook
-npx husky add .husky/pre-commit "npm run type-check && npm run lint && npm test"
-```
-
-## Troubleshooting
-
-### Common Issues and Solutions
-
-#### Issue: Build Errors
-
-**Error: `Cannot find module '@modelcontextprotocol/server'`**
-
-Solution:
-```bash
-rm -rf node_modules package-lock.json
-npm install
-```
-
-**Error: TypeScript compilation errors**
-
-Solution:
-```bash
-# Check TypeScript version
-npm list typescript
-
-# Update TypeScript
-npm install --save-dev typescript@latest
-
-# Clean and rebuild
-rm -rf build/
+npx prettier --check "src/**/*.ts"
+npm test
 npm run build
 ```
 
-#### Issue: Runtime Errors
+It then builds the Docker image and smoke-tests it over stdio (an `initialize` handshake) and over HTTP (`/health` plus an `initialize` POST to `/mcp`). Run the same commands locally before pushing; `npm run format` fixes formatting.
 
-**Error: `MODULE_NOT_FOUND` when running**
+Style: TypeScript strict mode, no `any`, Prettier settings in `.prettierrc` (single quotes, no trailing commas, 100 columns), ESLint config in `.eslintrc.json`. Comments explain why, not what.
 
-Solution:
-- Ensure you've run `npm run build` before `npm start`
-- Check that `build/` directory exists and contains `.js` files
-- Verify `package.json` "main" points to correct file
+## Adding or changing a tool
 
-**Error: Port or stdio issues**
+1. **Schemas** in `src/types/mcp-tools.types.ts`: a Zod input schema (with `.describe()` on every field, since descriptions are what the model reads) and an output schema. Reuse the shared pieces (`pagination`, `output`, `status`, date and amount helpers) and add `.superRefine(checkRanges)` for ranges.
+2. **Tool module** in `src/tools/your-tool.ts`:
 
-Solution:
-- MCP servers use stdio, not ports
-- Don't try to access via HTTP
-- Ensure client is configured correctly
+   ```ts
+   import { YourToolSchema, YourToolOutputSchema } from '../types/mcp-tools.types.js';
+   import { nsfApiClient } from '../client/nsf-api-client.js';
+   import { NotFoundError, type ToolDefinition } from './shared.js';
 
-#### Issue: Test Failures
-
-**Error: Tests timing out**
-
-Solution:
-```bash
-# Increase timeout
-npm test -- --testTimeout=10000
-```
-
-**Error: Mock adapter issues**
-
-Solution:
-- Ensure `axios-mock-adapter` is installed
-- Check mock is properly initialized in `beforeEach`
-- Restore mock in `afterEach`
-
-#### Issue: Development Mode
-
-**Error: `tsx` not found**
-
-Solution:
-```bash
-npm install --save-dev tsx
-```
-
-**Error: File changes not detected**
-
-Solution:
-- Check file is within `src/` directory
-- Try restarting dev server
-- Use `--clear-screen=false` flag: `npm run dev -- --clear-screen=false`
-
-### Debug Logging
-
-Add debug logging to your code:
-
-```typescript
-import { logger } from './utils/logger';
-
-logger.debug('Debug message', { data: someVariable });
-logger.info('Info message');
-logger.error('Error occurred', { error });
-```
-
-View logs in console when running with `LOG_LEVEL=debug`.
-
-## Platform-Specific Instructions
-
-### macOS
-
-**Node.js Installation:**
-```bash
-# Using Homebrew
-brew install node
-
-# Using nvm (recommended)
-curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.0/install.sh | bash
-nvm install --lts
-nvm use --lts
-```
-
-**Common Paths:**
-- Node modules: `/usr/local/lib/node_modules`
-- npm global: `/usr/local/bin`
-- Config: `~/.npmrc`
-
-### Linux (Ubuntu/Debian)
-
-**Node.js Installation:**
-```bash
-# Using NodeSource repository
-curl -fsSL https://deb.nodesource.com/setup_lts.x | sudo -E bash -
-sudo apt-get install -y nodejs
-
-# Using nvm (recommended)
-curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.0/install.sh | bash
-nvm install --lts
-```
-
-**Permission Issues:**
-```bash
-# Fix npm permissions
-mkdir ~/.npm-global
-npm config set prefix '~/.npm-global'
-echo 'export PATH=~/.npm-global/bin:$PATH' >> ~/.bashrc
-source ~/.bashrc
-```
-
-### Windows
-
-**Node.js Installation:**
-1. Download installer from https://nodejs.org/
-2. Run installer with default settings
-3. Verify in PowerShell: `node --version`
-
-**Alternative - Using nvm-windows:**
-```powershell
-# Install from: https://github.com/coreybutler/nvm-windows/releases
-nvm install lts
-nvm use lts
-```
-
-**Path Issues:**
-- Add to PATH if needed: `C:\Program Files\nodejs\`
-- npm global: `%APPDATA%\npm`
-
-**PowerShell Execution Policy:**
-```powershell
-# If scripts won't run
-Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
-```
-
-**Line Ending Issues:**
-```bash
-# Configure git to handle line endings
-git config --global core.autocrlf true
-```
-
-## Contributing
-
-### Development Workflow
-
-1. **Fork and Clone**
-   ```bash
-   git clone https://github.com/yourusername/nsf-awards-mcp.git
-   cd nsf-awards-mcp
-   ```
-
-2. **Create Feature Branch**
-   ```bash
-   git checkout -b feature/your-feature-name
-   ```
-
-3. **Make Changes**
-   - Write code following existing patterns
-   - Add tests for new functionality
-   - Update types as needed
-
-4. **Test Thoroughly**
-   ```bash
-   npm run type-check
-   npm run lint
-   npm test
-   npm run build
-   ```
-
-5. **Commit Changes**
-   ```bash
-   git add .
-   git commit -m "feat: add new feature"
-   ```
-
-   Follow conventional commits:
-   - `feat:` new feature
-   - `fix:` bug fix
-   - `docs:` documentation
-   - `test:` adding tests
-   - `refactor:` code refactoring
-
-6. **Push and Create PR**
-   ```bash
-   git push origin feature/your-feature-name
-   ```
-
-### Code Style Guidelines
-
-- **TypeScript**: Use strict mode, avoid `any` types
-- **Naming**:
-  - camelCase for variables and functions
-  - PascalCase for classes and types
-  - UPPER_CASE for constants
-- **Imports**: Group by external, internal, types
-- **Error Handling**: Always handle errors, use custom error types
-- **Comments**: Explain "why", not "what"
-
-### Adding New Tools
-
-To add a new MCP tool:
-
-1. **Create tool file** in `src/tools/your-tool.ts`:
-   ```typescript
-   import { z } from 'zod';
-   import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
-
-   const YourToolSchema = z.object({
-     param: z.string().describe('Parameter description'),
-   });
-
-   export const yourToolHandler = async (args: unknown) => {
-     const validatedArgs = YourToolSchema.parse(args);
-     // Implementation
-
-     // IMPORTANT: Always return results as JSON
-     // AI models work best with structured JSON data
-     return {
-       content: [
-         {
-           type: 'text',
-           text: JSON.stringify(result, null, 2)
-         }
-       ]
-     };
+   export const yourTool: ToolDefinition<typeof YourToolSchema, typeof YourToolOutputSchema> = {
+     name: 'your_tool',
+     title: 'Your Tool',
+     description: 'What it does and when to use it.',
+     inputSchema: YourToolSchema,
+     outputSchema: YourToolOutputSchema,
+     handler: async (input, ctx) => {
+       const award = await nsfApiClient.getAward(input.awardId, { signal: ctx?.signal });
+       if (!award) {
+         throw new NotFoundError(`No NSF award found with ID ${input.awardId}`);
+       }
+       return { award };
+     }
    };
    ```
 
-2. **Add to tool exports** in `src/tools/index.ts`
+   Return plain data; `server.ts` wraps it. Search tools should return `buildSearchOutput(...)` so they share the envelope and paging hint.
 
-3. **Register in server** in `src/index.ts`
+3. **Export** it from `src/tools/index.ts` and **register** it in `createServer()` in `src/server.ts` with `registerTool(server, yourTool)`.
+4. **Test** it with fixtures (see [Testing](#testing)), and add a live check if it uses new API parameters.
+5. **Document** it in `USAGE.md` (parameters and output) and `README.md` (tools table). If it changes server behaviour assistants should know about, update `SERVER_INSTRUCTIONS` in `server.ts`.
 
-4. **Add tests** in `tests/tools/your-tool.test.ts`
+New API parameters go in `NSFSearchParams` (`src/types/nsf-api.types.ts`) only after checking them against the live API: it answers unknown names with HTTP 200 and `AwardAPI-002`, and accepts some names it then ignores.
 
-5. **Update documentation** in README.md
+## Releasing
 
-**Output Format Guidelines:**
-- Always return data as JSON (use `JSON.stringify()`)
-- Pretty-print JSON with 2-space indentation for readability
-- JSON enables AI models to easily parse and understand results
-- Avoid plain text or XML formats for tool outputs
+1. Bump `version` in `package.json`. It is the only version the code reads: `src/version.ts` uses it for the server info, the `/health` response and the API client's User-Agent. The static version labels in `Dockerfile`, `docker-compose.yml` and `deployment/gcp/cloud-run.yaml` are separate; bump them by hand.
+2. Run the [CI commands](#code-quality) and `npm run test:live`.
+3. Commit (`chore: release vX.Y.Z`), tag `vX.Y.Z` and push the tag. CI builds and pushes the multi-arch image to GHCR and creates a GitHub release for `v*` tags.
 
-### Release Process
+## Troubleshooting
 
-1. Update version in `package.json`
-2. Update CHANGELOG.md
-3. Commit: `git commit -m "chore: release vX.Y.Z"`
-4. Tag: `git tag vX.Y.Z`
-5. Push: `git push origin main --tags`
-6. Publish: `npm publish` (if publishing to npm)
+- **`Cannot find module '@modelcontextprotocol/server'`**: `rm -rf node_modules && npm install`.
+- **`MODULE_NOT_FOUND` for `build/index.js`**: run `npm run build`.
+- **Jest fails on `import.meta`**: something imports `src/version.ts` through a path the `moduleNameMapper` in `jest.config.cjs` doesn't match; import it as `./version.js` / `../version.js`.
+- **A live test fails but unit tests pass**: compare with the raw API (`curl -s -G https://www.research.gov/awardapi-service/v1/awards.json --data-urlencode keyword=wildfire --data-urlencode rpp=1`) to tell a server bug from an upstream change.
+- **Debug logging**: `LOG_LEVEL=debug npm run dev` logs every API request. Logs go to stderr; never write to stdout in stdio mode.
+- **HTTP mode locally**: `MCP_TRANSPORT=http PORT=3917 npm run dev`, then `curl http://127.0.0.1:3917/health`.
 
-## Additional Resources
+## Contributing
 
-- [Model Context Protocol Specification](https://modelcontextprotocol.io/)
-- [NSF Award Search API Documentation](https://www.research.gov/common/webapi/awardapisearch-v1.htm)
-- [TypeScript Documentation](https://www.typescriptlang.org/docs/)
-- [Jest Testing Framework](https://jestjs.io/docs/getting-started)
-- [MCP TypeScript SDK v2 Documentation](https://ts.sdk.modelcontextprotocol.io/v2/)
+1. Fork, then branch from `main` (`feat/...`, `fix/...`).
+2. Make the change with tests; keep `src/` passing type-check, lint and Prettier.
+3. Use conventional commit prefixes: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`.
+4. Open a pull request against `main`; CI must pass.
 
-## Getting Help
+## Resources
 
-- **Issues**: Open an issue on GitHub
-- **Discussions**: Use GitHub Discussions for questions
-- **Contributing**: See CONTRIBUTING.md
-- **Security**: See SECURITY.md for reporting vulnerabilities
+- [MCP specification](https://modelcontextprotocol.io/)
+- [MCP TypeScript SDK v2](https://ts.sdk.modelcontextprotocol.io/v2/)
+- [NSF Award API](https://www.research.gov/common/webapi/awardapisearch-v1.htm)

@@ -1,0 +1,88 @@
+{
+  "response": {
+    "award": [
+      {
+        "abstractText": "The National Science Foundation (NSF), NSF EPSCoR Graduate Fellowship Program (EGFP) supports EGFP designated institutions/programs in EPSCoR jurisdictions by providing funding for graduate fellowships for eligible applicants. Institutions receive a total of three years of stipend and associated cost-of-education (COE) allowance for each NSF EPSCoR Graduate Fellow.\r\n\r\nThis award at Louisiana State",
+        "activeAwd": "true",
+        "agency": "NSF",
+        "awardAgencyCode": "4900",
+        "awardee": "LOUISIANA STATE UNIVERSITY",
+        "awardeeAddress": "202 HIMES HALL",
+        "awardeeCity": "BATON ROUGE",
+        "awardeeCountryCode": "US",
+        "awardeeDistrict": "05",
+        "awardeeDistrictCode": "LA05",
+        "awardeeName": "Louisiana State University",
+        "awardeePhone": "2255782760",
+        "awardeeStateCode": "LA",
+        "awardeeZipCode": "708030001",
+        "cfdaNumber": "47.049, 47.050, 47.076",
+        "coPDPI": [
+          "John A Pojman john@pojman.com",
+          "Genevieve Palardy gpalardy@lsu.edu",
+          "Jimmy Lawrence jimmylawrence@lsu.edu",
+          "Dong LAO dlao1@lsu.edu",
+          "Mingxuan Sun (Former) msun11@lsu.edu"
+        ],
+        "date": "09/01/2026",
+        "dirAbbr": "EDU",
+        "divAbbr": "SFT",
+        "estimatedTotalAmt": "1749000",
+        "expDate": "08/31/2030",
+        "fundAgencyCode": "4900",
+        "fundProgramName": "EGF-EPSCoR Graduate Fellowship",
+        "fundsObligated": [
+          "FY 2026 = $1,749,000.00"
+        ],
+        "fundsObligatedAmt": "1749000",
+        "histAwd": "false",
+        "id": "2535322",
+        "initAmendmentDate": "09/01/2026",
+        "latestAmendmentDate": "10/05/2026",
+        "managingPec": "321Y00",
+        "orgCodeDir": "11000000",
+        "orgCodeDiv": "11220000",
+        "orgLongName": "Directorate for STEM Education",
+        "orgLongName2": "Scholarships, Fellowships, and Traineeships Section",
+        "orgUrl": "https://www.nsf.gov/edu",
+        "parentUeiNumber": "",
+        "pdPIName": "Guoqiang Li",
+        "perfAddress": "202 HIMES HALL",
+        "perfCity": "BATON ROUGE",
+        "perfCountryCode": "US",
+        "perfDistrict": "05",
+        "perfDistrictCode": "LA05",
+        "perfLocation": "Louisiana State University",
+        "perfStateCode": "LA",
+        "perfZipCode": "708030001",
+        "pi": [
+          "Guoqiang Li lguoqi1@lsu.edu"
+        ],
+        "piEmail": "lguoqi1@lsu.edu",
+        "piFirstName": "Guoqiang",
+        "piId": "269662062",
+        "piLastName": "Li",
+        "poEmail": "tompinta@nsf.gov",
+        "poName": "Tomislav Pintauer",
+        "poPhone": "7032927168",
+        "primaryProgram": [
+          "01002627DB NSF RESEARCH & RELATED ACTIVIT",
+          "04002627DB NSF STEM Education"
+        ],
+        "progEleCode": "321Y00",
+        "program": "Artificial Intelligence (AI), INTERDISCIPLINARY PROPOSALS, GRADUATE FELLOWSHIPS, EXP PROG TO STIM COMP RES, GRADUATE INVOLVEMENT, SCIENCE, MATH, ENG & TECH EDUCATION",
+        "progRefCode": "075Z, 4444, 7172, 9150, 9179, SMET",
+        "publicAccessMandate": "1",
+        "startDate": "09/01/2027",
+        "title": "EPSCoR Graduate Fellowship Program (EGFP): AI-Driven Multifunctional Polymer Research",
+        "transType": "Standard Grant",
+        "ueiNumber": "ECQEYCHRNKJ4"
+      }
+    ],
+    "metadata": {
+      "offset": 0,
+      "rpp": 25,
+      "totalCount": 1
+    }
+  }
+}

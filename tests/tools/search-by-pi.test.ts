@@ -1,109 +1,443 @@
 /**
- * Unit tests for search_by_pi tool
+ * Unit tests for the search_by_pi tool: the PI-only search and the merged
+ * PI + Co-PI search that is paged locally.
  */
 
-import { searchByPITool } from '../../src/tools/search-by-pi';
-import { nsfApiClient } from '../../src/client/nsf-api-client';
-import { NSFAward } from '../../src/types/nsf-api.types';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { byStartDateDesc, namesPerson, searchByPITool } from '../../src/tools/search-by-pi.js';
+import { nsfApiClient } from '../../src/client/nsf-api-client.js';
+import { SearchByPISchema, SearchOutputSchema } from '../../src/types/mcp-tools.types.js';
+import { normalizeAward } from '../../src/utils/normalize.js';
+import type { NSFAward, NSFSearchParams, RawNSFAward } from '../../src/types/nsf-api.types.js';
 
-// Mock the NSF API client
-jest.mock('../../src/client/nsf-api-client');
+function rawAwards(file: string): RawNSFAward[] {
+  const data = JSON.parse(readFileSync(path.join(__dirname, '..', 'fixtures', file), 'utf8')) as {
+    response: { award: RawNSFAward[] };
+  };
+  return data.response.award;
+}
 
-const award = (id: string, startDate: string, pdPIName: string, coPDPI?: string[]): NSFAward => ({
-  id,
-  title: `Award ${id}`,
-  awardee: 'U',
-  startDate,
-  pdPIName,
-  coPDPI
-});
+const fixture = (file: string, index = 0): NSFAward => normalizeAward(rawAwards(file)[index]);
 
-describe('search_by_pi tool', () => {
-  const mockClient = nsfApiClient as jest.Mocked<typeof nsfApiClient>;
+/**
+ * A real record with its people replaced, so only the people given here can
+ * match (the base fixture's own PI must not match by accident).
+ */
+function crafted(
+  id: string,
+  startDate: string | undefined,
+  pi: string,
+  coPIs: string[] = []
+): NSFAward {
+  const [first, ...rest] = pi.split(' ');
+  return normalizeAward({
+    ...rawAwards('award-9307607-no-report.json')[0],
+    id,
+    startDate,
+    pdPIName: pi,
+    pi: [`${pi} ${first.toLowerCase()}@example.edu`],
+    piFirstName: first,
+    piLastName: rest[rest.length - 1],
+    piMiddeInitial: undefined,
+    coPDPI: coPIs
+  });
+}
 
-  beforeEach(() => {
-    jest.clearAllMocks();
+const defined = (params: NSFSearchParams): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined));
+
+// PI search results for Thomas Swetnam
+const piLed = (): NSFAward[] => [
+  fixture('award-1114898.json'), // 09/01/2011
+  fixture('award-9307607-no-report.json') // 07/15/1993
+];
+
+// Co-PI search results for "Swetnam": includes a duplicate of a PI award, a
+// different Swetnam, and a former Co-PI entry
+const coPIOn = (): NSFAward[] => [
+  crafted('2000001', '06/01/2015', 'Jane Doe', ['Thomas W Swetnam tswetnam@ltrr.arizona.edu']),
+  fixture('award-1114898.json'),
+  crafted('2000002', '01/01/2020', 'Other Person', ['Tyson L Swetnam tyson@arizona.edu']),
+  crafted('2000003', '03/01/2018', 'Someone Else', ['Thomas Swetnam (Former) tom@example.edu'])
+];
+
+describe('search_by_pi', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('is described as a PI search', () => {
+    expect(searchByPITool.name).toBe('search_by_pi');
+    expect(searchByPITool.inputSchema).toBe(SearchByPISchema);
+    expect(searchByPITool.outputSchema).toBe(SearchOutputSchema);
+  });
+
+  describe('PI only (default)', () => {
+    it('searches piFirstName/piLastName with the API paging', async () => {
+      const search = jest
+        .spyOn(nsfApiClient, 'searchAwards')
+        .mockResolvedValue({ awards: piLed(), totalResults: 40, hasMore: true });
+      const all = jest.spyOn(nsfApiClient, 'searchAllPages');
+      const controller = new AbortController();
+
+      const result = await searchByPITool.handler(
+        SearchByPISchema.parse({
+          lastName: ' Swetnam ',
+          firstName: 'Thomas',
+          institution: 'University of Arizona',
+          stateCode: 'AZ',
+          startDateFrom: '1990-01-01',
+          startDateTo: '12/31/2015',
+          expDateFrom: '01/01/1994',
+          expDateTo: '2020-01-01',
+          status: 'expired',
+          offset: 25,
+          limit: 2
+        }),
+        { signal: controller.signal }
+      );
+
+      expect(all).not.toHaveBeenCalled();
+      expect(search).toHaveBeenCalledTimes(1);
+      expect(search.mock.calls[0][0]).toStrictEqual({
+        awardeeName: 'University of Arizona',
+        awardeeStateCode: 'AZ',
+        startDateStart: '1990-01-01',
+        startDateEnd: '12/31/2015',
+        expDateStart: '01/01/1994',
+        expDateEnd: '2020-01-01',
+        ExpiredAwards: true,
+        piFirstName: 'Thomas',
+        piLastName: 'Swetnam',
+        offset: 25,
+        rpp: 2
+      });
+      expect(search.mock.calls[0][1]?.signal).toBe(controller.signal);
+
+      expect(result).toMatchObject({
+        totalResults: 40,
+        offset: 25,
+        limit: 2,
+        returned: 2,
+        hasMore: true,
+        nextOffset: 27,
+        capped: false,
+        pageSummary: { totalEstimatedAmt: 1498027 + 15000 }
+      });
+      expect(result.awards.map((a) => a.id)).toEqual(['1114898', '9307607']);
+    });
+
+    it('sends only the last name and paging when nothing else is given', async () => {
+      const search = jest
+        .spyOn(nsfApiClient, 'searchAwards')
+        .mockResolvedValue({ awards: [], totalResults: 0, hasMore: false });
+
+      const result = await searchByPITool.handler(SearchByPISchema.parse({ lastName: 'Swetnam' }));
+
+      expect(defined(search.mock.calls[0][0])).toStrictEqual({
+        piLastName: 'Swetnam',
+        offset: 0,
+        rpp: 25
+      });
+      expect(result).toMatchObject({ totalResults: 0, returned: 0, hasMore: false });
+      expect(result.awards).toEqual([]);
+    });
+
+    it.each([
+      ['active', { ActiveAwards: true }],
+      ['expired', { ExpiredAwards: true }],
+      ['all', {}]
+    ] as const)('status %s sends %j', async (status, flags) => {
+      const search = jest
+        .spyOn(nsfApiClient, 'searchAwards')
+        .mockResolvedValue({ awards: [], totalResults: 0, hasMore: false });
+      await searchByPITool.handler(SearchByPISchema.parse({ lastName: 'Li', status }));
+      expect(defined(search.mock.calls[0][0])).toStrictEqual({
+        piLastName: 'Li',
+        ...flags,
+        offset: 0,
+        rpp: 25
+      });
+    });
+
+    it('honours detail and printFields', async () => {
+      jest
+        .spyOn(nsfApiClient, 'searchAwards')
+        .mockResolvedValue({ awards: piLed(), totalResults: 2, hasMore: false });
+
+      const summary = await searchByPITool.handler(SearchByPISchema.parse({ lastName: 'Swetnam' }));
+      expect(summary.awards[0]).not.toHaveProperty('abstractText');
+      expect(summary.awards[0].coPDPI).toContain('Christopher I Roos');
+
+      const projected = await searchByPITool.handler(
+        SearchByPISchema.parse({ lastName: 'Swetnam', detail: 'full', printFields: 'id,title' })
+      );
+      expect(projected.awards.map((a) => Object.keys(a))).toEqual([
+        ['id', 'title'],
+        ['id', 'title']
+      ]);
+    });
   });
 
   describe('with includeCoPIs', () => {
-    const piAwards = [
-      award('3', '07/15/2026', 'Tyson L Swetnam'),
-      award('1', '09/01/2018', 'Tyson L Swetnam')
-    ];
-    const coPIAwards = [
-      award('2', '08/01/2020', 'Kevin J Anchukaitis', ['Tyson L Swetnam tswetnam@example.edu']),
-      // Same award found by both searches
-      award('3', '07/15/2026', 'Tyson L Swetnam'),
-      // Same surname, different person: the API's coPDPI match is loose
-      award('4', '01/01/2014', 'Steven W Leavitt', ['Thomas W Swetnam tswetnam@example.edu'])
-    ];
+    /** Mock searchAllPages, answering by which search it is (not call order) */
+    function mockMerge(pi: NSFAward[], coPI: NSFAward[]) {
+      return jest
+        .spyOn(nsfApiClient, 'searchAllPages')
+        .mockImplementation(async (params) => (params.coPDPI ? coPI : pi));
+    }
 
-    beforeEach(() => {
-      mockClient.searchAllPages.mockImplementation(async (params) =>
-        params.coPDPI ? coPIAwards : piAwards
+    it('runs a PI search and a Co-PI search on the full name, without paging params', async () => {
+      const all = mockMerge(piLed(), coPIOn());
+      const search = jest.spyOn(nsfApiClient, 'searchAwards');
+      const controller = new AbortController();
+
+      await searchByPITool.handler(
+        SearchByPISchema.parse({
+          lastName: 'Swetnam',
+          firstName: 'Thomas',
+          institution: 'University of Arizona',
+          stateCode: 'AZ',
+          startDateFrom: '1990-01-01',
+          status: 'active',
+          includeCoPIs: true,
+          offset: 2,
+          limit: 1
+        }),
+        { signal: controller.signal }
       );
+
+      expect(search).not.toHaveBeenCalled();
+      expect(all).toHaveBeenCalledTimes(2);
+      const calls = all.mock.calls.map(([params, options]) => ({
+        params: defined(params),
+        signal: options?.signal
+      }));
+      const filters = {
+        awardeeName: 'University of Arizona',
+        awardeeStateCode: 'AZ',
+        startDateStart: '1990-01-01',
+        ActiveAwards: true
+      };
+      expect(calls).toEqual(
+        expect.arrayContaining([
+          {
+            params: { ...filters, piFirstName: 'Thomas', piLastName: 'Swetnam' },
+            signal: controller.signal
+          },
+          { params: { ...filters, coPDPI: 'Thomas Swetnam' }, signal: controller.signal }
+        ])
+      );
+      for (const { params } of calls) {
+        expect(params).not.toHaveProperty('offset');
+        expect(params).not.toHaveProperty('rpp');
+      }
     });
 
-    it('should page the merged results so every award is reachable', async () => {
-      const input = { firstName: 'Tyson', lastName: 'Swetnam', includeCoPIs: true, limit: 2 };
-
-      const page1 = await searchByPITool.handler(input);
-      const page2 = await searchByPITool.handler({ ...input, offset: 2 });
-
-      expect(page1.data?.map((a) => a.id)).toEqual(['3', '2']);
-      expect(page1.metadata).toMatchObject({ totalResults: 3, hasMore: true });
-      expect(page2.data?.map((a) => a.id)).toEqual(['1']);
-      expect(page2.metadata).toMatchObject({ totalResults: 3, hasMore: false });
+    it('searches Co-PIs by last name alone when no first name is given', async () => {
+      const all = mockMerge([], []);
+      await searchByPITool.handler(
+        SearchByPISchema.parse({ lastName: 'Swetnam', includeCoPIs: true })
+      );
+      const params = all.mock.calls.map(([p]) => defined(p));
+      expect(params).toEqual(
+        expect.arrayContaining([{ piLastName: 'Swetnam' }, { coPDPI: 'Swetnam' }])
+      );
+      expect(params).toHaveLength(2);
     });
 
-    it('should search Co-PIs by full name and drop other people with the surname', async () => {
-      const result = await searchByPITool.handler({
-        firstName: 'Tyson',
-        lastName: 'Swetnam',
-        includeCoPIs: true
+    it('merges, dedupes, drops other people with the surname and sorts newest first', async () => {
+      mockMerge(piLed(), coPIOn());
+
+      const result = await searchByPITool.handler(
+        SearchByPISchema.parse({ lastName: 'Swetnam', firstName: 'Thomas', includeCoPIs: true })
+      );
+
+      // 2000002 is Tyson Swetnam's; 1114898 appears in both searches
+      expect(result.awards.map((a) => a.id)).toEqual(['2000003', '2000001', '1114898', '9307607']);
+      expect(result).toMatchObject({
+        totalResults: 4,
+        offset: 0,
+        limit: 25,
+        returned: 4,
+        hasMore: false,
+        capped: false
+      });
+      expect(result).not.toHaveProperty('nextOffset');
+      expect(result.pageSummary.totalEstimatedAmt).toBe(15000 * 3 + 1498027);
+      expect(SearchOutputSchema.safeParse(result).success).toBe(true);
+    });
+
+    it('keeps every Co-PI with the surname when no first name is given', async () => {
+      mockMerge(piLed(), coPIOn());
+      const result = await searchByPITool.handler(
+        SearchByPISchema.parse({ lastName: 'Swetnam', includeCoPIs: true })
+      );
+      expect(result.awards.map((a) => a.id)).toEqual([
+        '2000002',
+        '2000003',
+        '2000001',
+        '1114898',
+        '9307607'
+      ]);
+      expect(result.totalResults).toBe(5);
+    });
+
+    it('drops results that do not name the person at all', async () => {
+      mockMerge(
+        [crafted('2100000', '01/01/2021', 'Thomas Swetnamson')],
+        [crafted('2100001', '01/01/2022', 'Jane Doe', ['Tom Swetnam tom@example.edu'])]
+      );
+      const result = await searchByPITool.handler(
+        SearchByPISchema.parse({ lastName: 'Swetnam', firstName: 'Thomas', includeCoPIs: true })
+      );
+      expect(result.awards).toEqual([]);
+      expect(result.totalResults).toBe(0);
+    });
+
+    it('keeps awards where the person is a former Co-PI', async () => {
+      mockMerge([], [fixture('award-former-copi.json')]);
+
+      const result = await searchByPITool.handler(
+        SearchByPISchema.parse({ lastName: 'Sun', firstName: 'Mingxuan', includeCoPIs: true })
+      );
+
+      expect(result.awards.map((a) => a.id)).toEqual(['2535322']);
+      expect(result.awards[0].coPDPI).toContain('Mingxuan Sun (Former)');
+    });
+
+    it('breaks start-date ties by id (higher first) and puts undated awards last', async () => {
+      mockMerge(
+        [
+          crafted('3000001', '01/01/2020', 'Ann Smith'),
+          crafted('3000009', undefined, 'Ann Smith'),
+          crafted('3000002', '01/01/2020', 'Ann Smith')
+        ],
+        [crafted('3000003', '12/31/2019', 'Bob Jones', ['Ann Smith ann@example.edu'])]
+      );
+
+      const result = await searchByPITool.handler(
+        SearchByPISchema.parse({ lastName: 'Smith', firstName: 'Ann', includeCoPIs: true })
+      );
+
+      expect(result.awards.map((a) => a.id)).toEqual(['3000002', '3000001', '3000003', '3000009']);
+    });
+
+    describe('local paging over the merged list', () => {
+      const run = (offset: number, limit: number) => {
+        mockMerge(piLed(), coPIOn());
+        return searchByPITool.handler(
+          SearchByPISchema.parse({ lastName: 'Swetnam', includeCoPIs: true, offset, limit })
+        );
+      };
+
+      it('returns the requested slice with a nextOffset', async () => {
+        const result = await run(2, 2);
+        expect(result.awards.map((a) => a.id)).toEqual(['2000001', '1114898']);
+        expect(result).toMatchObject({
+          totalResults: 5,
+          offset: 2,
+          limit: 2,
+          returned: 2,
+          hasMore: true,
+          nextOffset: 4
+        });
+        expect(result.pageSummary.totalEstimatedAmt).toBe(15000 + 1498027);
       });
 
-      expect(mockClient.searchAllPages).toHaveBeenCalledWith(
-        expect.objectContaining({ coPDPI: 'Tyson Swetnam' })
-      );
-      expect(result.data?.map((a) => a.id)).not.toContain('4');
+      it('ends on the last slice', async () => {
+        const result = await run(4, 2);
+        expect(result.awards.map((a) => a.id)).toEqual(['9307607']);
+        expect(result).toMatchObject({ totalResults: 5, returned: 1, hasMore: false });
+        expect(result).not.toHaveProperty('nextOffset');
+      });
+
+      it('ends exactly at the end of the list', async () => {
+        const result = await run(3, 2);
+        expect(result.awards.map((a) => a.id)).toEqual(['1114898', '9307607']);
+        expect(result.hasMore).toBe(false);
+        expect(result).not.toHaveProperty('nextOffset');
+      });
+
+      it('returns an empty page past the end', async () => {
+        const result = await run(10, 25);
+        expect(result.awards).toEqual([]);
+        expect(result).toMatchObject({ totalResults: 5, offset: 10, returned: 0, hasMore: false });
+      });
     });
 
-    it('should keep every same-surname person when no firstName is given', async () => {
-      const result = await searchByPITool.handler({ lastName: 'Swetnam', includeCoPIs: true });
+    it('reports a search that matches more than 250 awards', async () => {
+      // Real searchAllPages over a mocked page: the API says 300 matches
+      jest.spyOn(nsfApiClient, 'searchAwards').mockResolvedValue({
+        awards: piLed(),
+        totalResults: 300,
+        hasMore: true
+      });
 
-      expect(mockClient.searchAllPages).toHaveBeenCalledWith(
-        expect.objectContaining({ coPDPI: 'Swetnam' })
+      await expect(
+        searchByPITool.handler(SearchByPISchema.parse({ lastName: 'Smith', includeCoPIs: true }))
+      ).rejects.toThrow(
+        'Search matches 300 awards, more than the 250 that can be merged; narrow it'
       );
-      expect(result.data?.map((a) => a.id)).toEqual(['3', '2', '1', '4']);
-      expect(result.metadata?.totalResults).toBe(4);
     });
 
-    it('should report an over-broad search as an error', async () => {
-      mockClient.searchAllPages.mockRejectedValue(new Error('Search matches 2760 awards'));
-
-      const result = await searchByPITool.handler({ lastName: 'Smith', includeCoPIs: true });
-
-      expect(result.success).toBe(false);
-      expect(result.error?.message).toContain('2760');
+    it('propagates a failure of either search', async () => {
+      jest.spyOn(nsfApiClient, 'searchAllPages').mockImplementation(async (params) => {
+        if (params.coPDPI) {
+          throw new Error('NSF API search failed: socket hang up');
+        }
+        return piLed();
+      });
+      await expect(
+        searchByPITool.handler(SearchByPISchema.parse({ lastName: 'Swetnam', includeCoPIs: true }))
+      ).rejects.toThrow('NSF API search failed: socket hang up');
     });
   });
+});
 
-  it('should page PI-only searches through the API', async () => {
-    mockClient.searchByPI.mockResolvedValue({
-      awards: [award('1', '09/01/2018', 'Tyson L Swetnam')],
-      totalResults: 30,
-      hasMore: true
-    });
+describe('namesPerson', () => {
+  const award = crafted('1', '01/01/2020', 'Thomas W Swetnam', [
+    'Christopher I Roos croos@smu.edu',
+    "Mary-Ann O'Neil (Former) mo@example.edu"
+  ]);
 
-    const result = await searchByPITool.handler({ lastName: 'Swetnam', offset: 25, limit: 5 });
+  it.each([
+    ['Thomas', 'Swetnam', true],
+    [undefined, 'Swetnam', true],
+    ['thomas', 'SWETNAM', true],
+    ['Thomas W.', 'Swetnam', true],
+    ['Christopher', 'Roos', true],
+    ['Mary-Ann', "O'Neil", true],
+    ['Tyson', 'Swetnam', false],
+    ['Thomas', 'Swet', false],
+    [undefined, 'Doe', false]
+  ])('%s %s -> %s', (first, last, expected) => {
+    expect(namesPerson(award, first, last)).toBe(expected);
+  });
 
-    expect(mockClient.searchByPI).toHaveBeenCalledWith(
-      undefined,
-      'Swetnam',
-      expect.objectContaining({ offset: 25, rpp: 5 })
-    );
-    expect(mockClient.searchAllPages).not.toHaveBeenCalled();
-    expect(result.metadata).toMatchObject({ totalResults: 30, offset: 25, hasMore: true });
+  it('matches on pdPIName even without a pi list', () => {
+    const bare = { ...award, pi: undefined, coPDPI: undefined, pdPIName: 'Ann Smith' };
+    expect(namesPerson(bare, 'Ann', 'Smith')).toBe(true);
+    expect(namesPerson(bare, undefined, 'Roos')).toBe(false);
+  });
+});
+
+describe('byStartDateDesc', () => {
+  it('orders by start date, newest first, then by id descending', () => {
+    const awards = [
+      crafted('1000001', '02/01/2019', 'A B'),
+      crafted('1000005', undefined, 'A B'),
+      crafted('1000002', '12/01/2020', 'A B'),
+      crafted('1000003', '02/01/2019', 'A B'),
+      crafted('1000004', '01/15/2020', 'A B')
+    ];
+    expect(awards.sort(byStartDateDesc).map((a) => a.id)).toEqual([
+      '1000002',
+      '1000004',
+      '1000003',
+      '1000001',
+      '1000005'
+    ]);
   });
 });

@@ -79,7 +79,105 @@ describe('Date Utilities', () => {
     it('should return undefined for invalid inputs', () => {
       expect(normalizeToNSFDate('')).toBeUndefined();
       expect(normalizeToNSFDate('invalid')).toBeUndefined();
-      expect(normalizeToNSFDate(null as any)).toBeUndefined();
+      expect(normalizeToNSFDate(null as unknown as string)).toBeUndefined();
+    });
+  });
+
+  describe('accepted formats', () => {
+    it('rejects partial and free-form dates whose meaning depends on the time zone', () => {
+      for (const value of ['2024', '2024-01', 'January 15, 2024', '15 Jan 2024', '2024/01/15']) {
+        expect(normalizeToNSFDate(value)).toBeUndefined();
+      }
+    });
+
+    it('pads single-digit month and day', () => {
+      expect(normalizeToNSFDate('1/5/2024')).toBe('01/05/2024');
+    });
+
+    it('accepts a space between date and time', () => {
+      expect(normalizeToNSFDate('2024-01-15 12:00')).toBe('01/15/2024');
+    });
+  });
+
+  describe('time-zone independence', () => {
+    // process.env.TZ can't be changed reliably mid-process, so these pin the
+    // semantics that make results zone independent. The whole suite is also
+    // run under several TZ values (e.g. TZ=Asia/Tokyo npx jest tests/utils).
+
+    it('uses the UTC day for timestamps, whatever the local zone', () => {
+      expect(normalizeToNSFDate(Date.UTC(2024, 0, 15, 0, 0, 0))).toBe('01/15/2024');
+      expect(normalizeToNSFDate(Date.UTC(2024, 0, 15, 23, 59, 59))).toBe('01/15/2024');
+      expect(normalizeToNSFDate(Date.UTC(2023, 11, 31, 23, 30))).toBe('12/31/2023');
+      expect(toNSFDateFormat(Date.UTC(2024, 1, 29, 12))).toBe('02/29/2024');
+    });
+
+    it('uses the UTC day for ISO strings with Z', () => {
+      expect(normalizeToNSFDate('2024-01-15T00:00:00Z')).toBe('01/15/2024');
+      expect(normalizeToNSFDate('2024-01-15T23:59:59.999Z')).toBe('01/15/2024');
+      expect(normalizeToNSFDate('2023-12-31T23:30:00z')).toBe('12/31/2023');
+    });
+
+    it('converts ISO strings with an explicit offset to their UTC day', () => {
+      // 08:00 in Tokyo on Jan 15 is 23:00 UTC on Jan 14
+      expect(normalizeToNSFDate('2024-01-15T08:00:00+09:00')).toBe('01/14/2024');
+      // 20:00 in Denver on Jan 15 is 03:00 UTC on Jan 16
+      expect(normalizeToNSFDate('2024-01-15T20:00:00-07:00')).toBe('01/16/2024');
+      expect(normalizeToNSFDate('2024-01-15T12:00:00+0530')).toBe('01/15/2024');
+    });
+
+    it('never shifts yyyy-mm-dd', () => {
+      expect(normalizeToNSFDate('2024-01-01')).toBe('01/01/2024');
+      expect(normalizeToNSFDate('2023-12-31')).toBe('12/31/2023');
+      expect(normalizeToNSFDate('2024-03-10')).toBe('03/10/2024'); // US DST start
+      expect(normalizeToNSFDate('2024-11-03')).toBe('11/03/2024'); // US DST end
+      expect(normalizeToNSFDate(' 2024-02-29 ')).toBe('02/29/2024');
+    });
+
+    it('never shifts mm/dd/yyyy', () => {
+      expect(normalizeToNSFDate('01/01/2024')).toBe('01/01/2024');
+      expect(normalizeToNSFDate(' 12/31/2023 ')).toBe('12/31/2023');
+    });
+
+    it('uses the local day for zone-less date-times and Date objects', () => {
+      expect(normalizeToNSFDate('2024-01-15T12:00:00')).toBe('01/15/2024');
+      expect(normalizeToNSFDate('2024-01-15T00:00:00')).toBe('01/15/2024');
+      expect(normalizeToNSFDate(new Date(2024, 0, 1, 0, 0, 0))).toBe('01/01/2024');
+      expect(normalizeToNSFDate(new Date(2023, 11, 31, 23, 59, 59))).toBe('12/31/2023');
+    });
+
+    it.each(['2020-02-30', '2020-13-01', '2021-02-29', '2024-00-10', '2024-04-31', '2024-01-32'])(
+      'returns undefined for the impossible calendar date %p',
+      (value) => {
+        expect(normalizeToNSFDate(value)).toBeUndefined();
+      }
+    );
+
+    it('accepts leap days only in leap years', () => {
+      expect(normalizeToNSFDate('2000-02-29')).toBe('02/29/2000');
+      expect(normalizeToNSFDate('1900-02-29')).toBeUndefined();
+      expect(isValidNSFDateFormat('02/29/2024')).toBe(true);
+      expect(isValidNSFDateFormat('02/29/2023')).toBe(false);
+    });
+
+    it('returns undefined for invalid Date objects and NaN timestamps', () => {
+      expect(normalizeToNSFDate(new Date('nope'))).toBeUndefined();
+      expect(normalizeToNSFDate(NaN)).toBeUndefined();
+    });
+
+    // TODO(src bug): mm/dd/yyyy-shaped strings that fail isValidNSFDateFormat
+    // fall through to new Date(), which V8 rolls over: "02/30/2020" becomes
+    // "03/01/2020". The schemas accept such input, so a typo silently shifts
+    // a search filter by a day or more.
+    it('returns undefined for impossible mm/dd/yyyy dates instead of rolling over', () => {
+      expect(normalizeToNSFDate('02/30/2020')).toBeUndefined();
+    });
+
+    it('returns undefined for unpadded impossible m/d/yyyy dates', () => {
+      expect(normalizeToNSFDate('2/30/2020')).toBeUndefined();
+    });
+
+    it('returns undefined for impossible ISO date-times instead of rolling over', () => {
+      expect(normalizeToNSFDate('2020-02-30T00:00:00Z')).toBeUndefined();
     });
   });
 

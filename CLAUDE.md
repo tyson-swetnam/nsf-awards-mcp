@@ -4,150 +4,183 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is an MCP (Model Context Protocol) server for the U.S. National Science Foundation's Award API. The server provides AI assistants with structured access to NSF grant and award information through MCP tools.
+MCP server (TypeScript, ESM, `@modelcontextprotocol/server` v2.4) for the public U.S. NSF Award API.
+It exposes five read-only tools: `search_nsf_awards`, `search_by_institution`, `search_by_pi`,
+`get_award_details` and `get_project_outcomes`. It also offers two resource templates,
+`nsf://award/{id}` and `nsf://award/{id}/outcomes`. It serves MCP 2025-11-25 and 2026-07-28 over
+stdio (the default) or Streamable HTTP (`--http` or `MCP_TRANSPORT=http`). `.mcp.json` registers
+the built server with Claude Code.
+
+## Commands
+
+```bash
+npm run build                 # tsc -> build/
+npm run dev                   # tsx watch src/index.ts
+npm test                      # offline Jest suite (NSF client mocked); tests/live is excluded
+npx jest tests/tools/search-by-pi.test.ts   # one file
+npx jest -t "includeCoPIs"                  # tests matching a name
+npm run test:live             # builds, then NSF_LIVE=1 Jest against the real API (slow, serial)
+npm run validate:live         # fast live smoke test of the built server over stdio
+npm run lint                  # eslint over src/ and tests/
+npm run type-check            # tsc for src (tsconfig.json) and tests (tsconfig.test.json)
+npm run format:check          # prettier check, as in CI; npm run format fixes it
+MCP_TRANSPORT=http PORT=3000 node build/index.js     # HTTP mode: /mcp and /health
+scripts/probe-nsf-api.sh [outdir]   # raw curl probes of API parameters (default outdir live-probe/, git-ignored)
+```
+
+CI (`.github/workflows/ci.yml`) gates on type-check, lint, prettier, test and build. It then smoke-tests
+the Docker image's MCP handshake over stdio and HTTP. `.github/workflows/live-api.yml` runs
+`test:live` weekly and on demand. For end-to-end checks, use the `/verify` skill
+(`.claude/skills/verify/SKILL.md`).
+
+## Architecture
+
+Request flow: `src/index.ts` (transport) → `src/server.ts` (`createServer` factory) → `src/tools/*`
+→ `nsfApiClient` (`src/client/nsf-api-client.ts`) → NSF API.
+
+- **Entry and transports.** `index.ts` calls `serveStdio(factory)` or `startHttpServer()` in
+  `http.ts`. The HTTP server is `createMcpHandler` + `toNodeHandler` from
+  `@modelcontextprotocol/node`, plus `/health` and Host/Origin checks. It is configured by `HOST`
+  (default 127.0.0.1), `PORT`, `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS`. Both transports pick
+  the protocol era per connection or request and build servers from the same factory.
+- **Server (`server.ts`).** Registers each tool with its Zod `inputSchema` and `outputSchema` and
+  read-only annotations. `toCallToolResult` returns `structuredContent` plus a text copy, and search
+  results also get a paging-hint line. A handler that throws becomes an `isError` result.
+  `SERVER_INSTRUCTIONS` tells the model the API's quirks. The resource templates are registered here
+  too.
+- **Tools** are `{ name, title, description, inputSchema, outputSchema, handler(args, ctx) }`.
+  - The SDK has already validated `args` and applied defaults, so handlers must not re-parse them.
+  - Handlers return data or throw (`NotFoundError` in `tools/shared.ts`). `ctx.signal` carries
+    client cancellation down to axios.
+  - Search tools share `buildSearchOutput`, which produces
+    `{awards, totalResults, offset, limit, returned, hasMore, nextOffset?, capped, pageSummary}`.
+    Records are summaries by default (`detail: 'full'` or `printFields` override that).
+  - To add a tool: put its schemas in `src/types/mcp-tools.types.ts`, write `src/tools/<tool>.ts`,
+    export it from `tools/index.ts` and register it in `createServer`.
+- **Tool inputs are not API params.** Handlers map the friendlier names:
+  - `startDateFrom/To` → `startDateStart/End` and `expDateFrom/To` → `expDateStart/End`
+  - `limit` → `rpp`
+  - `status` (and the deprecated `includeExpired`) → `ActiveAwards` / `ExpiredAwards`
+
+  The schemas reject bad dates and reversed ranges up front, so a typo errors instead of silently
+  widening a search.
+- **Client.** Owns every upstream quirk:
+  - Normalizes dates and clamps `rpp`.
+  - Phrase-quotes `PHRASE_FIELDS`.
+  - Turns HTTP-200 `serviceNotification` errors into thrown errors.
+  - Retries network errors, 5xx and 429, but not cancellations.
+  - Normalizes every record through `normalizeAward` (`src/utils/normalize.ts`): amounts become
+    numbers, flags become booleans, `pi`/`coPDPI` become `{name, email, former}`,
+    `piMiddeInitial` becomes `piMiddleInitial`, and it adds `hasOutcomesReport`.
+  - `searchAllPages`, used by `search_by_pi` with `includeCoPIs`, refuses searches over 250
+    matches.
+    - It fetches a first page of 25, then the remainder in one large page.
+    - It caches merged results for 5 minutes, and concurrent callers share one fetch.
+    - Each caller's `AbortSignal` only abandons its own wait.
+  - Configured by `NSF_API_BASE_URL`, `NSF_API_TIMEOUT_MS`, `NSF_API_MAX_RETRIES` and
+    `NSF_API_CACHE_TTL_MS`.
+- **Output schemas are loose** (`z.looseObject`, mostly optional fields) on purpose. Clients validate
+  `structuredContent` against them, so a strict schema would turn upstream data drift into tool
+  errors.
+- **Logging** (`src/utils/logger.ts`, winston) goes entirely to **stderr**, because stdout carries
+  the stdio protocol. Never `console.log` in `src/`.
+- **ESM, `NodeNext`.** Relative imports in `src/` need the `.js` extension. Jest runs CommonJS
+  (ts-jest, `isolatedModules`): its `moduleNameMapper` strips `.js` and maps `src/version.ts`
+  (which uses `import.meta`) to `tests/support/version.ts`.
+- **Version.** `package.json` is the only version source. `src/version.ts` feeds both `SERVER_INFO`
+  and the client User-Agent.
+
+## Testing
+
+- Unit tests (`tests/client`, `tests/tools`, `tests/utils`) build data from real, trimmed API
+  responses in `tests/fixtures/` run through `normalizeAward`. Don't hand-write numeric amounts:
+  the live API sends strings.
+- `tests/server/` drives `createServer()` in process on both eras:
+  - **Legacy:** `InMemoryTransport` + `server.connect`.
+  - **Modern:** `serveStdio(factory, { transport })` with a client pinned to `2026-07-28`.
+
+  It also tests the HTTP app on an ephemeral port.
+- Mock the API by `jest.spyOn(nsfApiClient, ...)` or with axios-mock-adapter on the client's axios
+  instance.
+- `tests/setup.ts` mocks the logger. Unless `NSF_LIVE=1`, it also points the client at a closed
+  local port, so an unmocked request fails instead of reaching the real API.
+- `tests/live/` only runs with `NSF_LIVE=1`.
+  - Use discriminating assertions: the filtered total is below the `keyword=wildfire` baseline,
+    and every record satisfies the filter.
+  - Never assert exact counts, because the data changes.
+  - Fixture awards: 2632685 (full field set), 1114898 (has an outcomes report), 9307607 (no report).
 
 ## NSF API Integration
 
 **Base URL:** `https://www.research.gov/awardapi-service/v1/`
 
 **Key Endpoints:**
-- `/awards.{format}` - Search awards
-- `/awards/{id}.{format}` - Get specific award details
-- `/awards/{id}/projectoutcomes.{format}` - Get project outcomes
+- `/awards.{format}`: search awards
+- `/awards/{id}.{format}`: get a specific award
+- `/awards/{id}/projectoutcomes.{format}`: get project outcomes
 
 **Important API Constraints:**
-- Maximum 25 results per page
 - Date format must be mm/dd/yyyy
 - No authentication required
 - Public data only
+- Tools page 25 records at a time (to keep results small). The API itself serves larger pages:
+  `rpp=250` returns 250 records (verified 2026-12-04). `searchAllPages` uses this to fetch a merged
+  search in two requests.
 
-**Live API behaviour (verified 2026-10-11, see `scripts/probe-nsf-api.sh`):**
-- Rejected parameters come back as HTTP 200 with
-  `response.serviceNotification` (`AwardAPI-002 Invalid parameter(s) {...}`), not an
-  error status; the client turns these into errors
-- Date ranges are `startDateStart/End`, `expDateStart/End`, `dateStart/End`; the
-  `*From/*To` spellings, `awardsDateStart/End`, `awardeeOrganization`, `nsfOrganization`,
-  `nsfDirectorateName`, `awardType`, `fundingAgencyCode`, `awardingAgencyCode`,
-  `perfState`, `sortBy` and `sortDir` are invalid
-- `printFields` is accepted but ignored (full records always return)
-- Unquoted multi-word `awardeeName`, `perfLocation` and `fundProgramName` match any
-  word; quote them to match the phrase (the client does this). Quoting is per field:
-  quoted `pdPIName`/`coPDPI` return nothing, quoted `piLastName` matches more, and
-  `awardeeCity` matches any word either way
-- `coPDPI` with a full name ("First Last") matches that person; a last name alone
-  matches every Co-PI with the surname. `piFirstName` on its own is fuzzy
-- `awardAgencyCode` and `primaryProgram` are accepted but return 0 results for every
-  value (verified 2026-10-20), so the tools don't offer them
-- `ActiveAwards=true` / `ExpiredAwards=true` filter by status
-- `offset` is a 0-based record offset; `response.metadata.totalCount` gives the total
-  (capped at 10000), and ordering among ties is not stable between calls
-- `/awards/{id}/projectoutcomes.json` returns `response.award[]`; the report is the
-  HTML field `projectOutComesReport` (capital C), absent for older awards
+**Live API behaviour** (verified 2026-10-11 to 2026-12-04; see `scripts/probe-nsf-api.sh`):
+- **Rejected parameters** come back as HTTP 200 with `response.serviceNotification`
+  (`AwardAPI-002 Invalid parameter(s) {...}`), not an error status. The client turns these into
+  errors.
+- **Parameter names.**
+  - Date ranges are `startDateStart/End`, `expDateStart/End` and `dateStart/End`.
+  - Invalid: the `*From/*To` date spellings, `awardsDateStart/End`, `awardeeOrganization`,
+    `nsfOrganization`, `nsfDirectorateName`, `awardType`, `fundingAgencyCode`,
+    `awardingAgencyCode`, `perfState`, `sortBy`, `sortDir` and `estimatedAwardAmountFrom/To`.
+  - `dateStart/End` filter the record's `date` (award action date), not `startDate`.
+- **Accepted but useless:**
+  - `printFields` is ignored (full records always return).
+  - `agency=NSF` changes nothing.
+  - `awardAgencyCode` and `primaryProgram` return 0 for every value (verified 2026-10-20).
+  - `projectOutcomesOnly=true` returns 0.
 
-## Planned MCP Tools
-
-When implementing, create these tools in the following priority order:
-
-1. **search_nsf_awards** - Primary search tool with multiple filter parameters
-2. **get_award_details** - Retrieve complete award information by ID
-3. **get_project_outcomes** - Fetch the Project Outcomes Report (projectOutComesReport field)
-4. **search_by_institution** - Institution-specific award searches
-5. **search_by_pi** - Principal Investigator searches
-
-## Project Structure (To Be Implemented)
-
-```
-src/
-  index.ts          # MCP server entry point
-  tools/            # Individual MCP tool implementations
-  types/            # TypeScript definitions for NSF API responses
-  client/           # HTTP client for NSF API
-  utils/            # Helper functions (pagination, parsing)
-```
-
-## Development Setup Commands
-
-Since this is a new project, you'll need to initialize it first:
-
-```bash
-# Initialize TypeScript project
-npm init -y
-npm install --save-dev typescript @types/node
-npm install @modelcontextprotocol/server zod
-
-# Create TypeScript config
-npx tsc --init
-
-# Build project (once src/ exists)
-npm run build
-
-# Run the MCP server (after implementation)
-node build/index.js
-```
-
-## Implementation Guidelines
-
-### Response Parsing
-The NSF API returns both JSON and XML. Prioritize JSON for simplicity, but be prepared to handle XML responses if needed.
-
-### Error Handling
-NSF API returns error responses with notification codes. Parse these and provide meaningful error messages to users.
-
-### Pagination
-All search tools must handle pagination properly:
-- Use `offset` parameter for pagination
-- Maximum `rpp` (results per page) is 25
-- Consider implementing automatic pagination for large result sets
-
-### Type Safety
-Create comprehensive TypeScript interfaces for:
-- NSF Award objects
-- API request parameters
-- API response envelopes
-- Error responses
-
-## Testing Approach
-
-When implementing tests:
-- Mock NSF API responses for unit tests
-- Use actual API for integration tests (no auth required)
-- Test pagination edge cases
-- Validate date format handling
+  The tools don't offer any of these.
+- **Verified filters:** `awardeeZipCode`, `awardeeDistrictCode` (e.g. AZ07), `cfdaNumber`,
+  `parentUeiNumber`, `id`, and both country codes (2026-12-04).
+- **Phrase quoting.** Unquoted multi-word `awardeeName`, `perfLocation` and `fundProgramName` match
+  any word; quoting them matches the phrase (the client does this). Quoting is per field: quoted
+  `pdPIName`/`coPDPI` return nothing, quoted `piLastName` matches more, and `awardeeCity` matches
+  any word either way.
+- **Name matching.** `coPDPI` with a full name ("First Last") matches that person; a last name alone
+  matches every Co-PI with the surname. `piFirstName` on its own is fuzzy. Unquoted `pdPIName`
+  "First Last" equals `piFirstName` + `piLastName`.
+- **Status.** `ActiveAwards=true` and `ExpiredAwards=true` filter by status, and the two counts sum
+  to the unfiltered count.
+- **Paging.**
+  - `offset` is a 0-based record offset.
+  - `response.metadata.totalCount` gives the total (capped at 10000).
+  - Results are ordered by `startDate` descending, but ties are not stable between calls.
+  - A request with `offset + rpp > 10000` returns HTTP 200 with no records and a
+    `notificationType: "FATAL"` notice (AwardAPI-004). The client shortens such pages to end at
+    record 10000, and treats FATAL notices like ERROR ones.
+- **Missing records.** A missing award id returns HTTP 200 with `award: []`, not a 404.
+- **Record values.**
+  - Every value is a string: amounts (`"1498027"`), `activeAwd`/`histAwd` (`"true"`) and
+    `publicAccessMandate` (`"1"`). Absent values are often `""`.
+  - `primaryProgram` is an array.
+  - `pi`/`coPDPI` entries are `"Name email"` and may contain `(Former)`.
+  - The API spells the field `piMiddeInitial`.
+  - The detail and outcomes endpoints return the same full record.
+- **Outcomes report.** `/awards/{id}/projectoutcomes.json` returns `response.award[]`. The report is
+  the HTML field `projectOutComesReport` (capital C), which older awards and active awards lack.
 
 ## Git Workflow
 
-After each successful prompt completion, commit changes to track development progress:
+After each successful prompt completion, commit changes to track development progress. Use
+conventional prefixes (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`), a summary line
+of 50 characters or less, a blank line, then a detailed body covering:
+- what changed
+- why
+- important technical decisions
+- which files are affected
 
-```bash
-# Stage all changes
-git add .
-
-# Create a verbose, comprehensive commit message that includes:
-# - What was implemented/changed
-# - Why the change was made
-# - Any important technical decisions
-# - Impact on the codebase
-git commit -m "[Feature/Fix/Refactor]: Brief summary
-
-Detailed description:
-- Specific changes made
-- Rationale for implementation approach
-- Any dependencies or prerequisites
-- Files modified and their purpose
-
-This enables easy reversion to functional states and provides a clear
-development history for context during future sessions."
-```
-
-**Commit Message Guidelines:**
-- Use conventional commit prefixes: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`
-- First line: concise summary (50 chars or less)
-- Blank line, then detailed multi-line description
-- Include technical context that helps understand the change
-- Reference any relevant issues or requirements
-
-**Benefits:**
-- Prevents hallucination by maintaining clear state history
-- Enables quick reversion if issues arise
-- Provides context for resuming work across sessions
-- Creates audit trail of all "Vibe Code" iterations
+This keeps a clear state history to revert to and resume from across sessions.

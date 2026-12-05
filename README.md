@@ -1,321 +1,190 @@
 # NSF Awards MCP Server
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js Version](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen)](https://nodejs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.3-blue)](https://www.typescriptlang.org/)
-[![MCP](https://img.shields.io/badge/MCP-Compatible-purple)](https://modelcontextprotocol.io/)
+[![Node.js Version](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org/)
+[![MCP](https://img.shields.io/badge/MCP-2025--11--25%20%7C%202026--07--28-purple)](https://modelcontextprotocol.io/)
 
-A Model Context Protocol (MCP) server that provides structured access to the U.S. National Science Foundation's Award API. This server enables AI assistants to search, retrieve, and analyze NSF grant and award information through standardized MCP tools.
+A [Model Context Protocol](https://modelcontextprotocol.io/) server for the U.S. National Science Foundation's public [Award API](https://www.research.gov/common/webapi/awardapisearch-v1.htm). It lets AI assistants search NSF awards, read full award records and fetch Project Outcomes Reports.
 
-## Table of Contents
-
-- [Documentation](#documentation)
-- [Features](#features)
-- [MCP Tools](#mcp-tools)
-- [Quick Start](#quick-start)
-- [Client Compatibility](#client-compatibility)
-- [Usage](#usage)
-- [Development](#development)
-- [API Details](#api-details)
-- [Testing](#testing)
-- [Troubleshooting](#troubleshooting)
-- [Contributing](#contributing)
-- [License](#license)
-- [Support](#support)
+Version 2.0.0. Upgrading from 1.x? See [Migrating from 1.x](#migrating-from-1x).
 
 ## Documentation
 
-- **[Installation Guide](INSTALL.md)** - Complete installation instructions for all platforms
-- **[User Guide](USAGE.md)** - How to integrate with Claude Desktop, Cline, and other MCP clients
-- **[Developer Guide](DEVELOPMENT.md)** - Contributing, development setup, and testing
-- **[NSF API Documentation](https://www.research.gov/common/webapi/awardapisearch-v1.htm)** - Official NSF API reference
+- [INSTALL.md](INSTALL.md): install from source or Docker, run over stdio or HTTP, configuration
+- [USAGE.md](USAGE.md): client setup and the full tool reference (parameters, result shapes, resources)
+- [DEVELOPMENT.md](DEVELOPMENT.md): project layout, tests (offline and live), code quality, adding tools
 
 ## Features
 
-- **Comprehensive Award Search**: Search NSF awards with multiple filter parameters including keywords, institution names, PI names, date ranges, and funding amounts
-- **Detailed Award Information**: Retrieve complete award details including abstracts, funding information, and project metadata
-- **Project Outcomes**: Read the Project Outcomes Report a PI files after an award ends
-- **Institution-Specific Searches**: Find all awards associated with specific institutions
-- **Principal Investigator Searches**: Search awards by PI name with support for Co-PI searches
-- **Robust Error Handling**: Comprehensive error handling with retry logic and detailed error messages
-- **Type Safety**: Full TypeScript implementation with strict type checking
-- **Production Ready**: Includes logging, input validation, and comprehensive test coverage
+- 5 read-only tools with input and output schemas (`structuredContent` plus a JSON text copy)
+- 2 resource templates for award records and outcome reports
+- Compact award summaries by default, full records or a field projection on request
+- Normalized records: amounts are numbers, flags are booleans, PIs and Co-PIs are parsed objects
+- Handles the API's quirks: phrase quoting for multi-word names, `mm/dd/yyyy` dates (inputs also accept `yyyy-mm-dd`), HTTP-200 error notifications, the 25-per-page and 10,000-result limits
+- Retries network errors, 5xx and 429 with exponential backoff
+- MCP protocol revisions 2025-11-25 and 2026-07-28 (MCP TypeScript SDK 2.4), over stdio (default) or Streamable HTTP
 
-## MCP Tools
+## Tools
 
-The server provides 5 MCP tools:
+| Tool                    | What it does                                                                                                                                                                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `search_nsf_awards`     | General search: keyword, award ID, UEI, CFDA number, awardee (name, city, state, country, ZIP, district), PI / Co-PI names, start / expiration / action date ranges, estimated and obligated amount ranges, program, award type, place of performance, status |
+| `search_by_institution` | Awards to one institution (name matched as a phrase), narrowed by state, city, start and expiration dates, estimated amount, status                                                                                                                           |
+| `search_by_pi`          | Awards led by a PI (last name required; first name, institution, state, start and expiration dates, status). `includeCoPIs` also finds awards where the person is a Co-PI                                                                                     |
+| `get_award_details`     | One award's full record by ID. Abstract included by default, publications with `includePublications`                                                                                                                                                          |
+| `get_project_outcomes`  | An award's Project Outcomes Report as plain text (HTML too with `includeHtml`)                                                                                                                                                                                |
 
-### 1. `search_nsf_awards`
-Primary search tool with multiple filter parameters:
-- Keywords, institution names, PI names
-- Date ranges (start/end dates)
-- Funding amount ranges
-- Geographic filters (state, country)
-- Program and directorate filters
+All search tools take `status` (`active` / `expired` / `all`), `detail` (`summary` / `full`), `printFields`, `offset` and `limit` (1-25). Every parameter is documented in [USAGE.md](USAGE.md#tool-reference).
 
-### 2. `get_award_details`
-Retrieve complete information about a specific award by ID:
-- Full award metadata
-- Abstract text (optional)
-- Funding details
-- Institution and PI information
+### Result shape
 
-### 3. `get_project_outcomes`
-Read an award's Project Outcomes Report:
-- Research accomplishments
-- Publications with DOIs
-- Conference presentations
-- Websites and other products
+Search tools return this envelope as `structuredContent`. `content[0]` holds the same object as JSON text, and `content[1]` is a paging hint for text-only clients:
 
-### 4. `search_by_institution`
-Institution-focused award searches:
-- Filter by state
-- Date range filtering
-- Include/exclude subawards
-- Pagination support
+```json
+{
+  "awards": [
+    {
+      "id": "2535052",
+      "title": "...",
+      "estimatedTotalAmt": 1113000,
+      "activeAwd": true,
+      "...": "..."
+    }
+  ],
+  "totalResults": 981,
+  "offset": 0,
+  "limit": 25,
+  "returned": 25,
+  "hasMore": true,
+  "nextOffset": 25,
+  "capped": false,
+  "pageSummary": {
+    "totalEstimatedAmt": 12345678,
+    "byInstitution": { "...": 3 },
+    "byProgram": { "...": 2 }
+  }
+}
+```
 
-### 5. `search_by_pi`
-Search awards by Principal Investigator:
-- Support for first and last name
-- Optional institution filtering
-- Include Co-PI searches
-- Date range filtering
+```text
+Showing 25 of 981 matching awards (offset 0). More results are available: call again with offset=25.
+```
 
-## Quick Start
+`get_award_details` returns `{ "award": { ... } }`. `get_project_outcomes` returns `{ awardId, title, pdPIName, awardeeName, startDate, expDate, outcomesReport }`, plus `outcomesReportHtml` when asked. Errors come back as `isError: true` with a message.
 
-### Prerequisites
+### Resources
 
-- Node.js 20.x or higher
-- npm 9.x or higher
+| URI template                | Content                                                                |
+| --------------------------- | ---------------------------------------------------------------------- |
+| `nsf://award/{id}`          | Full award record as JSON (without publications or the outcome report) |
+| `nsf://award/{id}/outcomes` | Project Outcomes Report as plain text                                  |
 
-### Installation
+## Quick start
+
+Requires Node.js 20 or later.
 
 ```bash
-# Clone the repository
-git clone https://github.com/yourusername/nsf-awards-mcp.git
+git clone https://github.com/tyson-swetnam/nsf-awards-mcp.git
 cd nsf-awards-mcp
-
-# Install dependencies
 npm install
-
-# Build the TypeScript code
 npm run build
-
-# Verify installation
-npm start
 ```
 
-For detailed installation instructions, platform-specific guides, and troubleshooting, see **[INSTALL.md](INSTALL.md)**.
+### Claude Desktop (and most stdio clients)
 
-## Client Compatibility
+```json
+{
+  "mcpServers": {
+    "nsf-awards": {
+      "command": "node",
+      "args": ["/absolute/path/to/nsf-awards-mcp/build/index.js"]
+    }
+  }
+}
+```
 
-The NSF Awards MCP Server works with any MCP-compatible client:
+Config file: `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) or `%APPDATA%\Claude\claude_desktop_config.json` (Windows). Restart Claude Desktop afterwards.
 
-| Client | Platform | Status | Documentation |
-|--------|----------|--------|---------------|
-| **Claude Desktop** | macOS, Windows, Linux | ✅ Fully Supported | [Setup Guide](USAGE.md#claude-desktop) |
-| **Cline** | VS Code (All platforms) | ✅ Fully Supported | [Setup Guide](USAGE.md#cline-vs-code-extension) |
-| **Chatbox** | macOS, Windows, Linux | ✅ Fully Supported | [Setup Guide](USAGE.md#chatbox) |
-| **Cursor** | macOS, Windows, Linux | ✅ Fully Supported | [Setup Guide](USAGE.md#cursor) |
-| **Continue** | VS Code (All platforms) | ⚠️ Experimental | [Setup Guide](USAGE.md#other-mcp-clients) |
-| **Zed** | macOS, Linux | ⚠️ Experimental | [Setup Guide](USAGE.md#other-mcp-clients) |
+### Claude Code
 
-For complete integration instructions, configuration examples, and troubleshooting, see **[USAGE.md](USAGE.md)**.
-
-## Usage
-
-### Quick Setup for Claude Desktop
-
-1. **Install the server** (see [Installation](#installation) above)
-
-2. **Configure Claude Desktop** - Edit your configuration file:
-   - **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
-   - **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
-   - **Linux**: `~/.config/claude/claude_desktop_config.json`
-
-3. **Add this configuration**:
-   ```json
-   {
-     "mcpServers": {
-       "nsf-awards": {
-         "command": "node",
-         "args": ["/absolute/path/to/nsf-awards-mcp/build/index.js"],
-         "env": {
-           "NODE_ENV": "production",
-           "LOG_LEVEL": "info"
-         }
-       }
-     }
-   }
-   ```
-
-4. **Restart Claude Desktop**
-
-5. **Start using the tools** - Try asking: "Find recent NSF awards about machine learning"
-
-For detailed setup instructions for all clients, see **[USAGE.md](USAGE.md)**.
-
-### Running Standalone
-
-You can run the server standalone for testing:
+The repository ships a project-scoped [`.mcp.json`](.mcp.json) that runs `node build/index.js`, so Claude Code picks the server up when started in this directory (after `npm run build`). To add it elsewhere:
 
 ```bash
-# Start the server
-npm start
-
-# Or run directly with Node
-node build/index.js
-
-# For development with auto-reload
-npm run dev
+claude mcp add nsf-awards -- node /absolute/path/to/nsf-awards-mcp/build/index.js
 ```
 
-The server communicates via stdio (standard input/output) as per the MCP specification.
+### Over HTTP
 
-### Example Queries
-
-Once configured, ask your AI assistant natural language questions:
-
-**Basic Search:**
-```
-Find recent NSF awards related to machine learning
+```bash
+MCP_TRANSPORT=http node build/index.js      # or: node build/index.js --http
+# in another terminal:
+curl http://127.0.0.1:3000/health           # {"status":"ok","version":"2.0.0"}
 ```
 
-**Institution Search:**
-```
-Show me NSF awards for Stanford University in California from 2024
-```
+The MCP endpoint is `http://127.0.0.1:3000/mcp`. See [INSTALL.md](INSTALL.md#http-transport) for `HOST`, `PORT`, allowed hosts and origins, and Docker.
 
-**Principal Investigator Search:**
-```
-Find awards where Jane Smith is the principal investigator
-```
+### Example prompts
 
-**Award Details:**
-```
-Get detailed information about NSF award 2012345
-```
+- "Find recent NSF awards about wildfire in Arizona"
+- "List active NSF awards to the University of New Mexico over $1 million"
+- "Which awards has Tyson Swetnam led or been a Co-PI on?"
+- "Summarize the Project Outcomes Report for award 1114898"
 
-**Complex Query:**
-```
-Find all NSF awards for climate research with funding over $500,000 since 2023
-```
+## Configuration
 
-For complete usage examples and tool documentation, see **[USAGE.md](USAGE.md)**.
+| Variable               | Default                                                      | Purpose                                                                           |
+| ---------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `MCP_TRANSPORT`        | (stdio)                                                      | `http` serves Streamable HTTP instead of stdio (same as `--http`)                 |
+| `HOST`                 | `127.0.0.1`                                                  | HTTP bind address                                                                 |
+| `PORT`                 | `3000`                                                       | HTTP port                                                                         |
+| `MCP_ALLOWED_HOSTS`    | localhost names on loopback; otherwise the Host check is off | Comma-separated allowed `Host` headers                                            |
+| `MCP_ALLOWED_ORIGINS`  | `localhost,127.0.0.1,[::1]`                                  | Comma-separated allowed `Origin` hostnames                                        |
+| `NSF_API_BASE_URL`     | `https://www.research.gov/awardapi-service/v1`               | NSF API base URL                                                                  |
+| `NSF_API_TIMEOUT_MS`   | `15000`                                                      | Per-attempt request timeout                                                       |
+| `NSF_API_MAX_RETRIES`  | `2`                                                          | Retries after the first attempt (network errors, 5xx, 429)                        |
+| `NSF_API_CACHE_TTL_MS` | `300000`                                                     | Cache lifetime for merged `search_by_pi` + `includeCoPIs` searches (`0` disables) |
+| `LOG_LEVEL`            | `info`                                                       | `error`, `warn`, `info` or `debug`                                                |
+
+Logs always go to stderr (stdout carries the MCP protocol in stdio mode). With `NODE_ENV=production`, which the Docker image sets, they are also written to `logs/error.log` and `logs/combined.log`.
+
+## Migrating from 1.x
+
+- **Search results are summaries by default.** Each record carries the summary fields only (see [USAGE.md](USAGE.md#summary-records)). Use `detail: "full"` for complete records, `printFields` for specific fields, or `get_award_details` for one award.
+- **Search output is an object, not a bare array.** Read `structuredContent.awards` (or parse `content[0].text`, now the whole envelope). Paging fields are `totalResults`, `hasMore`, `nextOffset` and `capped`.
+- **`get_award_details` returns `{ "award": { ... } }`.** Publications (`jrnl`, `publicationResearch`, `publicationConference`) are omitted unless `includePublications: true`, and the outcome report HTML is always omitted; use `get_project_outcomes` (check `hasOutcomesReport`).
+- **`get_project_outcomes` returns plain text only** unless `includeHtml: true` adds `outcomesReportHtml`.
+- **Values are normalized.** `estimatedTotalAmt` and `fundsObligatedAmt` are numbers (they were strings); `activeAwd`, `histAwd` and `publicAccessMandate` are booleans; `primaryProgram` is always an array; `pi` and `coPDPI` are arrays of `{ name, email?, former }` in full records (summaries list Co-PI names, with " (Former)" where applicable); the API's misspelled `piMiddeInitial` is now `piMiddleInitial`; empty-string fields are dropped; `hasOutcomesReport` is added.
+- **`agency` is removed** from `search_nsf_awards` (the API accepts it but it has no effect).
+- **`includeExpired` is deprecated.** Use `status`: `"active"`, `"expired"` or `"all"` (default). `includeExpired: false` still means `"active"`. `status` is also on `search_by_institution` and `search_by_pi`.
+- **Stricter input.** Invalid dates and reversed date or amount ranges are rejected instead of being dropped, `awardId` must be numeric, and `offset` stops at 9999 (the API serves nothing past record 10,000).
+- **New:** `expDateFrom`/`expDateTo` on `search_by_institution` and `search_by_pi`; `city` and `estimatedTotalAmtFrom`/`To` on `search_by_institution`; resource templates; the HTTP transport.
+
+## NSF API notes
+
+- Public data, no authentication. Base URL `https://www.research.gov/awardapi-service/v1/`.
+- At most 25 records per page; counts and paging stop at 10,000 matches (`capped: true`).
+- Results come newest start date first, but the order of awards with the same start date can change between calls, so a page boundary may repeat or skip one.
+- Multi-word `awardeeName`, `perfLocation` and `fundProgramName` (and `institutionName` / `institution`) are matched as phrases. `awardeeCity` matches any word, so pair it with a state code. A first name on its own is fuzzy.
+- Project Outcomes Reports exist only for completed awards from roughly 2010 on.
 
 ## Development
 
-### For Contributors
-
-Contributions are welcome! To get started:
-
 ```bash
-# Clone and setup
-git clone https://github.com/yourusername/nsf-awards-mcp.git
-cd nsf-awards-mcp
-npm install
-
-# Run in development mode
-npm run dev
-
-# Run tests
-npm test
-
-# Check code quality
-npm run lint
-npm run type-check
+npm test              # offline unit tests (mocked API)
+npm run test:live     # builds, then runs tests against the real NSF API
+npm run lint && npm run type-check
 ```
 
-For complete development documentation, including:
-- Project structure details
-- Testing guidelines
-- Code style conventions
-- Adding new tools
-- Troubleshooting development issues
-
-See **[DEVELOPMENT.md](DEVELOPMENT.md)**.
-
-## API Details
-
-### NSF API Integration
-
-The server integrates with the NSF Award Search API v1:
-- Base URL: `https://www.research.gov/awardapi-service/v1/`
-- No authentication required (public API)
-- Supports both JSON and XML responses (JSON preferred)
-- Maximum 25 results per page
-- Date format: mm/dd/yyyy
-
-### Rate Limiting
-
-The NSF API does not require authentication but may have rate limits. The server implements:
-- Exponential backoff retry logic
-- Configurable timeout (default: 30 seconds)
-- Maximum 3 retry attempts
-
-### Error Handling
-
-The server provides comprehensive error handling:
-- Input validation using Zod schemas
-- NSF API error parsing and meaningful error messages
-- Network error recovery with retries
-- Detailed error logging for debugging
-
-## Testing
-
-```bash
-# Run all tests
-npm test
-
-# Run tests in watch mode
-npm run test:watch
-
-# Generate coverage report
-npm test -- --coverage
-```
-
-See [DEVELOPMENT.md](DEVELOPMENT.md#testing) for detailed testing information.
+See [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Troubleshooting
 
-### Common Issues
+- **Tools don't appear:** run `npm run build`, use an absolute path to `build/index.js`, and fully restart the client.
+- **Server exits at once:** check `node --version` (20+) and the client's MCP log; run `LOG_LEVEL=debug node build/index.js` to see stderr.
+- **API errors:** check `curl "https://www.research.gov/awardapi-service/v1/awards.json?keyword=wildfire&rpp=1"`. Rejected parameters show up as `AwardAPI-002` messages.
 
-**Tools not appearing in client:**
-- Verify configuration file path is correct
-- Check that `build/index.js` exists (run `npm run build`)
-- Ensure Node.js is in PATH
-- Restart your MCP client completely
-
-**Server fails to start:**
-- Check Node.js version: `node --version` (must be 20.x or higher)
-- Rebuild the project: `npm run build`
-- Check for error messages in client logs
-
-**API errors:**
-- Verify internet connection
-- Check NSF API is accessible: `curl https://www.research.gov/awardapi-service/v1/awards.json?rpp=1`
-
-For comprehensive troubleshooting guides, see:
-- **[INSTALL.md](INSTALL.md#troubleshooting)** - Installation issues
-- **[USAGE.md](USAGE.md#troubleshooting)** - Configuration and usage issues
-- **[DEVELOPMENT.md](DEVELOPMENT.md#troubleshooting)** - Development issues
-
-## Contributing
-
-We welcome contributions! Please see **[DEVELOPMENT.md](DEVELOPMENT.md#contributing)** for:
-- Development workflow
-- Code style guidelines
-- Testing requirements
-- Pull request process
+More in [INSTALL.md](INSTALL.md#troubleshooting) and [USAGE.md](USAGE.md#troubleshooting).
 
 ## License
 
-MIT
-
-## Acknowledgments
-
-This MCP server integrates with the U.S. National Science Foundation's public award database API. All data is publicly available through [nsf.gov](https://www.nsf.gov).
-
-## Support
-
-For issues, questions, or suggestions, please open an issue on GitHub.
+MIT. Award data is public and comes from the NSF Award API; see [nsf.gov](https://www.nsf.gov).

@@ -1,6 +1,6 @@
 {
   "name": "nsf-awards-mcp",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "MCP server for NSF Awards API integration",
   "main": "build/index.js",
   "type": "module",
@@ -10,10 +10,12 @@
     "start": "node build/index.js",
     "test": "jest",
     "test:watch": "jest --watch",
-    "lint": "eslint src/**/*.ts",
-    "format": "prettier --write \"src/**/*.ts\"",
-    "type-check": "tsc --noEmit",
-    "validate:live": "node scripts/validate-live.mjs"
+    "test:live": "npm run build && NSF_LIVE=1 jest -c jest.live.config.cjs --runInBand",
+    "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\"",
+    "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
+    "type-check": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "validate:live": "npm run build && node scripts/validate-live.mjs",
+    "format:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\""
   },
   "keywords": [
     "mcp",
@@ -25,7 +27,8 @@
   "author": "",
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/server": "^2.3.1",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.4.0",
     "axios": "^1.6.2",
     "axios-retry": "^4.0.0",
     "winston": "^3.11.0",
@@ -33,7 +36,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "^2.3.1",
+    "@modelcontextprotocol/client": "^2.4.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^20.10.0",
     "@types/xml2js": "^0.4.14",

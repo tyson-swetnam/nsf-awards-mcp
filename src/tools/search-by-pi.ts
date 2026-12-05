@@ -1,29 +1,36 @@
 /**
- * MCP tool: search_by_pi
- * Search by Principal Investigator
+ * MCP tool: search_by_pi. Awards led by a person, optionally including those
+ * where they are a Co-PI.
  */
 
-import { SearchByPISchema, ToolResponse } from '../types/mcp-tools.types.js';
-import { NSFAward, NSFSearchParams } from '../types/nsf-api.types.js';
+import { SearchByPISchema, SearchOutputSchema } from '../types/mcp-tools.types.js';
+import type { NSFAward, NSFSearchParams } from '../types/nsf-api.types.js';
 import { nsfApiClient } from '../client/nsf-api-client.js';
-import { logger } from '../utils/logger.js';
+import { buildSearchOutput, statusParams, type ToolDefinition } from './shared.js';
 
-/** Lower-cased words of a name, ignoring punctuation such as "(Former)" commas */
+/** Lower-cased words of a name, ignoring punctuation */
 const nameWords = (name: string): string[] =>
   name
     .toLowerCase()
-    .split(/[\s,()]+/)
+    .split(/[\s,.()]+/)
     .filter(Boolean);
 
 /**
- * True when the award names the person as PI or Co-PI. The API's name
- * matching is loose (piFirstName alone matches other people, and a
- * coPDPI last-name search finds every Co-PI sharing the surname), so the
- * merged Co-PI results are checked against both names.
+ * True when the award names the person as PI or Co-PI (current or former).
+ * The API's name matching is loose (a coPDPI last-name search finds every
+ * Co-PI sharing the surname), so merged results are checked against both names.
  */
-function namesPerson(award: NSFAward, firstName: string | undefined, lastName: string): boolean {
+export function namesPerson(
+  award: NSFAward,
+  firstName: string | undefined,
+  lastName: string
+): boolean {
   const wanted = nameWords(`${firstName ?? ''} ${lastName}`);
-  const people = [award.pdPIName ?? '', ...(award.coPDPI ?? [])];
+  const people = [
+    award.pdPIName ?? '',
+    ...(award.pi ?? []).map((p) => p.name),
+    ...(award.coPDPI ?? []).map((p) => p.name)
+  ];
   return people.some((person) => {
     const words = nameWords(person);
     return wanted.every((word) => words.includes(word));
@@ -36,129 +43,82 @@ function startDateValue(award: NSFAward): number {
     return 0;
   }
   const [month, day, year] = award.startDate.split('/').map(Number);
-  return new Date(year, month - 1, day).getTime() || 0;
+  return Date.UTC(year, month - 1, day) || 0;
 }
 
 /**
- * Most recent first; ties broken by id because the API's own order among
- * ties changes between calls, which would shuffle records across pages.
+ * Most recent first, like the API's own order; ties broken by id so a merged
+ * result pages the same way every time.
  */
-const byStartDateDesc = (a: NSFAward, b: NSFAward): number =>
+export const byStartDateDesc = (a: NSFAward, b: NSFAward): number =>
   startDateValue(b) - startDateValue(a) || b.id.localeCompare(a.id);
 
-/**
- * Search by Principal Investigator Tool
- */
-export const searchByPITool = {
+export const searchByPITool: ToolDefinition<typeof SearchByPISchema, typeof SearchOutputSchema> = {
   name: 'search_by_pi',
   title: 'Search NSF Awards by PI',
-  description: 'Search NSF awards by Principal Investigator name',
+  description:
+    'List NSF awards led by a Principal Investigator (last name required; first name, institution and state narrow it). ' +
+    'With includeCoPIs, also lists awards where the person is a Co-PI. Returns up to 25 compact summaries per call, newest first; page with offset/nextOffset.',
   inputSchema: SearchByPISchema,
-  handler: async (input: unknown): Promise<ToolResponse<NSFAward[]>> => {
-    const startTime = Date.now();
+  outputSchema: SearchOutputSchema,
+  handler: async (input, ctx) => {
+    const { firstName, lastName, offset, limit } = input;
+    const signal = ctx?.signal;
 
-    try {
-      // Validate input
-      const validatedInput = SearchByPISchema.parse(input);
+    const filters: NSFSearchParams = {
+      awardeeName: input.institution,
+      awardeeStateCode: input.stateCode,
+      startDateStart: input.startDateFrom,
+      startDateEnd: input.startDateTo,
+      expDateStart: input.expDateFrom,
+      expDateEnd: input.expDateTo,
+      ...statusParams(input.status)
+    };
 
-      logger.info('Executing search_by_pi', {
-        firstName: validatedInput.firstName,
-        lastName: validatedInput.lastName,
-        institution: validatedInput.institution
+    if (!input.includeCoPIs) {
+      const result = await nsfApiClient.searchAwards(
+        { ...filters, piFirstName: firstName, piLastName: lastName, offset, rpp: limit },
+        { signal }
+      );
+      return buildSearchOutput({
+        ...result,
+        offset,
+        limit,
+        detail: input.detail,
+        printFields: input.printFields
       });
-
-      const { firstName, lastName, limit } = validatedInput;
-      const offset = validatedInput.offset || 0;
-
-      // Build search parameters
-      const searchParams: Partial<NSFSearchParams> = {
-        awardeeName: validatedInput.institution,
-        startDateStart: validatedInput.startDateFrom,
-        startDateEnd: validatedInput.startDateTo
-      };
-
-      let limitedAwards: NSFAward[];
-      let totalMatches: number;
-      let hasMoreResults: boolean;
-
-      if (validatedInput.includeCoPIs) {
-        // PI and Co-PI results come from two searches, so the API's offset
-        // can't page the union. Fetch both in full, merge, then page here.
-        const piAwards = await nsfApiClient.searchAllPages({
-          ...searchParams,
-          piFirstName: firstName,
-          piLastName: lastName
-        });
-        const coPIAwards = await nsfApiClient.searchAllPages({
-          ...searchParams,
-          coPDPI: firstName ? `${firstName} ${lastName}` : lastName
-        });
-
-        const merged = new Map<string, NSFAward>();
-        for (const award of [...piAwards, ...coPIAwards]) {
-          if (!merged.has(award.id) && namesPerson(award, firstName, lastName)) {
-            merged.set(award.id, award);
-          }
-        }
-
-        const allAwards = [...merged.values()].sort(byStartDateDesc);
-        limitedAwards = allAwards.slice(offset, offset + limit);
-        totalMatches = allAwards.length;
-        hasMoreResults = offset + limitedAwards.length < totalMatches;
-      } else {
-        const result = await nsfApiClient.searchByPI(firstName, lastName, {
-          ...searchParams,
-          offset,
-          rpp: limit
-        });
-        limitedAwards = [...result.awards].sort(byStartDateDesc);
-        totalMatches = result.totalResults;
-        hasMoreResults = result.hasMore;
-      }
-
-      const executionTime = Date.now() - startTime;
-
-      // Calculate some statistics
-      const totalAmount = limitedAwards.reduce((sum, award) => {
-        return sum + (award.estimatedTotalAmt || 0);
-      }, 0);
-
-      const institutionDistribution: Record<string, number> = {};
-      limitedAwards.forEach((award) => {
-        const org = award.awardeeOrganization || award.awardeeName || 'Unknown';
-        institutionDistribution[org] = (institutionDistribution[org] || 0) + 1;
-      });
-
-      logger.info('search_by_pi completed', {
-        piName: `${validatedInput.firstName || ''} ${validatedInput.lastName}`.trim(),
-        resultCount: limitedAwards.length,
-        totalAmount,
-        institutionCount: Object.keys(institutionDistribution).length,
-        executionTime
-      });
-
-      return {
-        success: true,
-        data: limitedAwards,
-        metadata: {
-          totalResults: totalMatches,
-          offset,
-          limit,
-          hasMore: hasMoreResults,
-          executionTime
-        }
-      };
-    } catch (error) {
-      logger.error('search_by_pi failed', { error });
-
-      return {
-        success: false,
-        error: {
-          code: 'PI_SEARCH_FAILED',
-          message: error instanceof Error ? error.message : 'Unknown error occurred',
-          details: error
-        }
-      };
     }
+
+    // PI and Co-PI results come from two searches, so the API's offset can't
+    // page the union: fetch both in full (cached briefly), merge, page here.
+    const [piAwards, coPIAwards] = await Promise.all([
+      nsfApiClient.searchAllPages(
+        { ...filters, piFirstName: firstName, piLastName: lastName },
+        { signal }
+      ),
+      nsfApiClient.searchAllPages(
+        { ...filters, coPDPI: firstName ? `${firstName} ${lastName}` : lastName },
+        { signal }
+      )
+    ]);
+
+    const merged = new Map<string, NSFAward>();
+    for (const award of [...piAwards, ...coPIAwards]) {
+      if (!merged.has(award.id) && namesPerson(award, firstName, lastName)) {
+        merged.set(award.id, award);
+      }
+    }
+
+    const all = [...merged.values()].sort(byStartDateDesc);
+    const page = all.slice(offset, offset + limit);
+    return buildSearchOutput({
+      awards: page,
+      totalResults: all.length,
+      offset,
+      limit,
+      hasMore: offset + page.length < all.length,
+      detail: input.detail,
+      printFields: input.printFields
+    });
   }
 };

@@ -1,416 +1,467 @@
 /**
- * HTTP client for NSF Awards API with retry logic and error handling
+ * HTTP client for the NSF Award API. Owns every quirk of the upstream service
+ * so tools can work with clean, normalized records:
+ *
+ * - dates are normalized to mm/dd/yyyy (invalid dates throw rather than
+ *   silently dropping the filter)
+ * - rpp is clamped to 25
+ * - multi-word values in phrase fields are quoted
+ * - HTTP-200 `serviceNotification` errors become thrown errors
+ * - a single `award` object is treated as a one-element list
+ * - records are normalized (numbers, booleans, parsed people)
+ * - network/5xx/429 failures are retried with exponential backoff
  */
 
-import axios, { AxiosInstance, AxiosError } from 'axios';
+import axios, { AxiosError, AxiosInstance } from 'axios';
 import axiosRetry from 'axios-retry';
 import { parseStringPromise } from 'xml2js';
-import {
+import type {
+  NSFAward,
+  NSFProjectOutcome,
   NSFSearchParams,
   NSFSearchResponse,
-  NSFAward,
-  NSFErrorResponse,
-  NSFProjectOutcome
+  RawNSFAward
 } from '../types/nsf-api.types.js';
 import { logger } from '../utils/logger.js';
 import { normalizeToNSFDate } from '../utils/date-utils.js';
 import { htmlToText } from '../utils/html-utils.js';
+import { normalizeAward } from '../utils/normalize.js';
+import { VERSION } from '../version.js';
 
-/** Search fields the API only matches as a phrase when the value is quoted */
+export const NSF_API_BASE_URL = 'https://www.research.gov/awardapi-service/v1';
+
+/** The API serves at most this many records per page */
+export const NSF_MAX_PAGE_SIZE = 25;
+
+/** The API reports at most this many matches and serves no record past it */
+export const NSF_RESULT_CAP = 10000;
+
+/**
+ * Search fields the API matches word-by-word unless the value is quoted.
+ * Not every field works this way: quoted pdPIName/coPDPI return nothing,
+ * quoted piLastName matches more, and awardeeCity ignores quotes.
+ */
 const PHRASE_FIELDS = ['awardeeName', 'perfLocation', 'fundProgramName'] as const;
 
-/**
- * Configuration for the NSF API client
- */
+const DATE_FIELDS = [
+  'startDateStart',
+  'startDateEnd',
+  'expDateStart',
+  'expDateEnd',
+  'dateStart',
+  'dateEnd'
+] as const;
+
 export interface NSFApiClientConfig {
   baseURL?: string;
+  /** Per-attempt timeout in ms */
   timeout?: number;
+  /** Retries after the first attempt (network errors, 5xx, 429) */
   maxRetries?: number;
+  /** Base delay for exponential backoff in ms */
   retryDelay?: number;
-  preferJSON?: boolean;
+  /** How long merged multi-page searches are cached, in ms (0 disables) */
+  cacheTtlMs?: number;
 }
 
-/**
- * NSF API client class
- */
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
+
+export interface SearchResult {
+  awards: NSFAward[];
+  /** The API's total match count (capped at 10000) */
+  totalResults: number;
+  hasMore: boolean;
+}
+
+function envNumber(name: string): number | undefined {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') {
+    return undefined;
+  }
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
+/** Client configuration from NSF_API_* environment variables */
+export function configFromEnv(): NSFApiClientConfig {
+  return {
+    baseURL: process.env.NSF_API_BASE_URL || undefined,
+    timeout: envNumber('NSF_API_TIMEOUT_MS'),
+    maxRetries: envNumber('NSF_API_MAX_RETRIES'),
+    cacheTtlMs: envNumber('NSF_API_CACHE_TTL_MS')
+  };
+}
+
 export class NSFApiClient {
-  private client: AxiosInstance;
+  private readonly client: AxiosInstance;
+  private readonly cacheTtlMs: number;
+  private readonly cache = new Map<string, { expires: number; value: Promise<NSFAward[]> }>();
 
   constructor(config: NSFApiClientConfig = {}) {
     const {
-      baseURL = 'https://www.research.gov/awardapi-service/v1',
-      timeout = 30000,
-      maxRetries = 3,
-      retryDelay = 1000
+      baseURL = NSF_API_BASE_URL,
+      timeout = 15000,
+      maxRetries = 2,
+      retryDelay = 1000,
+      cacheTtlMs = 5 * 60 * 1000
     } = config;
+    this.cacheTtlMs = cacheTtlMs;
 
-    // Create axios instance
     this.client = axios.create({
       baseURL,
       timeout,
       headers: {
-        Accept: 'application/json, application/xml',
-        'User-Agent': 'NSF-Awards-MCP-Server/1.0'
+        Accept: 'application/json',
+        'User-Agent': `nsf-awards-mcp/${VERSION}`
       }
     });
 
-    // Configure retry logic
     axiosRetry(this.client, {
       retries: maxRetries,
       retryDelay: (retryCount) => {
-        logger.debug(`Retry attempt ${retryCount} after ${retryDelay}ms`);
-        return retryDelay * Math.pow(2, retryCount - 1); // Exponential backoff
+        const delay = retryDelay * 2 ** (retryCount - 1);
+        logger.debug('Retrying NSF API request', { retryCount, delay });
+        return delay;
       },
       retryCondition: (error: AxiosError) => {
-        // Retry on network errors and 5xx status codes
+        if (axios.isCancel(error) || error.code === 'ERR_CANCELED') {
+          return false;
+        }
+        const status = error.response?.status;
         return (
-          axiosRetry.isNetworkOrIdempotentRequestError(error) ||
-          (error.response?.status ? error.response.status >= 500 : false)
+          axiosRetry.isNetworkError(error) ||
+          error.code === 'ECONNABORTED' ||
+          status === 429 ||
+          (status !== undefined && status >= 500)
         );
       }
     });
 
-    // Add request interceptor for logging
-    this.client.interceptors.request.use(
-      (config) => {
-        logger.debug('NSF API Request', {
-          method: config.method,
-          url: config.url,
-          params: config.params as unknown
-        });
-        return config;
-      },
-      (error: unknown) => {
-        logger.error('NSF API Request Error', { error });
-        return Promise.reject(error instanceof Error ? error : new Error(String(error)));
-      }
-    );
-
-    // Add response interceptor for logging
-    this.client.interceptors.response.use(
-      (response) => {
-        logger.debug('NSF API Response', {
-          status: response.status,
-          url: response.config.url
-        });
-        return response;
-      },
-      (error: AxiosError) => {
-        logger.error('NSF API Response Error', {
-          status: error.response?.status,
-          url: error.config?.url,
-          message: error.message
-        });
-        return Promise.reject(error);
-      }
-    );
+    this.client.interceptors.request.use((request) => {
+      logger.debug('NSF API request', { url: request.url, params: request.params as unknown });
+      return request;
+    });
   }
 
   /**
-   * Search for NSF awards
+   * Run one search page (at most 25 records). Throws on invalid dates,
+   * API-rejected parameters (AwardAPI-002) and transport failures.
    */
-  async searchAwards(params: NSFSearchParams): Promise<{
-    awards: NSFAward[];
-    totalResults: number;
-    hasMore: boolean;
-  }> {
+  async searchAwards(params: NSFSearchParams, options: RequestOptions = {}): Promise<SearchResult> {
+    return this.searchPage(params, options.signal, NSF_MAX_PAGE_SIZE);
+  }
+
+  private async searchPage(
+    params: NSFSearchParams,
+    signal: AbortSignal | undefined,
+    maxPageSize: number
+  ): Promise<SearchResult> {
     try {
-      // Process date parameters to ensure correct format
-      const processedParams = this.processDateParams(params);
+      const query = this.prepareParams(params, maxPageSize);
+      const data = await this.get('/awards.json', query, signal);
+      const awards = this.extractAwards(data);
 
-      // Ensure rpp doesn't exceed maximum
-      if (processedParams.rpp && processedParams.rpp > 25) {
-        processedParams.rpp = 25;
-      }
-
-      // An unquoted multi-word value in these fields matches any one of the
-      // words ("University of Arizona" returns every "University"); quoting
-      // makes the API match the phrase. Not every field works this way:
-      // quoted pdPIName/coPDPI return nothing, quoted piLastName matches more,
-      // and awardeeCity ignores the quotes, so those stay unquoted.
-      for (const field of PHRASE_FIELDS) {
-        const value = processedParams[field];
-        if (value && /\s/.test(value.trim())) {
-          processedParams[field] = `"${value.trim().replace(/"/g, '')}"`;
-        }
-      }
-
-      const response = await this.client.get<NSFSearchResponse | string>('/awards.json', {
-        params: processedParams
-      });
-
-      const data = await this.parseResponse<NSFSearchResponse>(response.data);
-      this.assertNoServiceError(data);
-      const awards = this.normalizeAwards(data.response?.award);
-
-      // Prefer the API's own total; fall back to a full page meaning "maybe more"
-      const totalCount = data.response?.metadata?.totalCount;
-      const offset = processedParams.offset ?? 0;
+      const offset = query.offset ?? 0;
+      const rawTotal = data.response?.metadata?.totalCount;
+      // XML bodies carry numbers as strings
+      const totalCount =
+        rawTotal !== undefined && Number.isFinite(Number(rawTotal)) ? Number(rawTotal) : undefined;
       const hasMore =
         totalCount !== undefined
-          ? offset + awards.length < totalCount
-          : awards.length === (processedParams.rpp || 25);
+          ? offset + awards.length < Math.min(totalCount, NSF_RESULT_CAP)
+          : awards.length === (query.rpp ?? maxPageSize);
 
-      return {
-        awards,
-        totalResults: totalCount ?? awards.length,
-        hasMore
-      };
+      return { awards, totalResults: totalCount ?? offset + awards.length, hasMore };
     } catch (error) {
-      throw this.handleError(error, 'searchAwards');
+      throw this.toError(error, 'search');
     }
   }
 
   /**
-   * Fetch every page of a search, for callers that must merge or re-sort
+   * Fetch every record of a search, for callers that must merge or re-sort
    * results before paging them. Refuses searches matching more than
-   * maxRecords rather than issuing dozens of requests.
+   * maxRecords rather than downloading thousands of records. Results are
+   * cached briefly so paging through a merged result doesn't refetch it.
+   *
+   * The cached fetch is shared between concurrent callers, so it never uses
+   * one caller's signal; each caller's signal only abandons its own wait.
    */
-  async searchAllPages(params: NSFSearchParams, maxRecords = 250): Promise<NSFAward[]> {
-    const awards: NSFAward[] = [];
-    let offset = 0;
+  async searchAllPages(
+    params: NSFSearchParams,
+    options: RequestOptions & { maxRecords?: number } = {}
+  ): Promise<NSFAward[]> {
+    const maxRecords = options.maxRecords ?? 250;
+    const { offset: _offset, rpp: _rpp, ...filters } = params;
 
-    for (;;) {
-      const page = await this.searchAwards({ ...params, offset, rpp: 25 });
-      if (page.totalResults > maxRecords) {
-        throw new Error(
-          `Search matches ${page.totalResults} awards, more than the ${maxRecords} that can be merged; narrow it (e.g. add firstName, institution or a date range)`
-        );
+    if (this.cacheTtlMs <= 0) {
+      return this.fetchAllPages(filters, maxRecords, options.signal);
+    }
+
+    const key = JSON.stringify([filters, maxRecords]);
+    const cached = this.cache.get(key);
+    if (cached && cached.expires > Date.now()) {
+      return withAbort(cached.value, options.signal);
+    }
+
+    const value = this.fetchAllPages(filters, maxRecords, undefined);
+    this.cache.set(key, { expires: Date.now() + this.cacheTtlMs, value });
+    this.pruneCache();
+    // Never cache failures
+    value.catch(() => {
+      if (this.cache.get(key)?.value === value) {
+        this.cache.delete(key);
       }
+    });
+    return withAbort(value, options.signal);
+  }
+
+  private async fetchAllPages(
+    filters: NSFSearchParams,
+    maxRecords: number,
+    signal: AbortSignal | undefined
+  ): Promise<NSFAward[]> {
+    // A normal page first, to learn the total before downloading the rest
+    const first = await this.searchAwards(
+      { ...filters, offset: 0, rpp: NSF_MAX_PAGE_SIZE },
+      { signal }
+    );
+    if (first.totalResults > maxRecords) {
+      throw new Error(
+        `Search matches ${first.totalResults} awards, more than the ${maxRecords} that can be merged; narrow it (e.g. add firstName, institution, stateCode or a date range)`
+      );
+    }
+
+    // The API serves pages larger than 25 when asked, so the remainder
+    // usually takes one request; the loop also copes with smaller pages.
+    const awards = [...first.awards];
+    let page = first;
+    while (page.hasMore && page.awards.length > 0 && awards.length < first.totalResults) {
+      page = await this.searchPage(
+        { ...filters, offset: awards.length, rpp: first.totalResults - awards.length },
+        signal,
+        maxRecords
+      );
       awards.push(...page.awards);
-      offset += page.awards.length;
-      if (!page.hasMore || page.awards.length === 0) {
-        return awards;
+    }
+    return awards;
+  }
+
+  private pruneCache(): void {
+    const now = Date.now();
+    for (const [key, entry] of this.cache) {
+      if (entry.expires <= now || this.cache.size > 100) {
+        this.cache.delete(key);
       }
     }
   }
 
+  /** Full record for one award, or null when the id matches nothing */
+  async getAward(awardId: string, options: RequestOptions = {}): Promise<NSFAward | null> {
+    return this.fetchSingle(`/awards/${encodeURIComponent(awardId)}.json`, 'award lookup', options);
+  }
+
   /**
-   * Get detailed information about a specific award
+   * Project Outcomes Report for an award. Returns null when the award does not
+   * exist or has no report (reports exist only for completed awards, and not
+   * for older ones).
    */
-  async getAwardDetails(awardId: string): Promise<NSFAward | null> {
+  async getProjectOutcomes(
+    awardId: string,
+    options: RequestOptions = {}
+  ): Promise<NSFProjectOutcome | null> {
+    const award = await this.fetchSingle(
+      `/awards/${encodeURIComponent(awardId)}/projectoutcomes.json`,
+      'project outcomes lookup',
+      options
+    );
+    const html = award?.projectOutComesReport;
+    if (!award || !html) {
+      return null;
+    }
+    return {
+      awardId: award.id,
+      title: award.title,
+      pdPIName: award.pdPIName,
+      awardeeName: award.awardeeName ?? award.awardee,
+      startDate: award.startDate,
+      expDate: award.expDate,
+      outcomesReport: htmlToText(html),
+      outcomesReportHtml: html
+    };
+  }
+
+  private async fetchSingle(
+    path: string,
+    operation: string,
+    options: RequestOptions
+  ): Promise<NSFAward | null> {
     try {
-      // The API always returns the full record (abstract included);
-      // callers strip abstractText when they don't want it.
-      const response = await this.client.get<NSFSearchResponse | string>(
-        `/awards/${encodeURIComponent(awardId)}.json`
-      );
-
-      const data = await this.parseResponse<NSFSearchResponse>(response.data);
-      this.assertNoServiceError(data);
-      const awards = this.normalizeAwards(data.response?.award);
-
-      return awards.length > 0 ? awards[0] : null;
+      // A missing award comes back as HTTP 200 with an empty list
+      const data = await this.get(path, undefined, options.signal);
+      return this.extractAwards(data)[0] ?? null;
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 404) {
         return null;
       }
-      throw this.handleError(error, 'getAwardDetails');
+      throw this.toError(error, operation);
     }
   }
 
-  /**
-   * Get the Project Outcomes Report for a specific award.
-   * Returns null when the award does not exist or has no report yet.
-   */
-  async getProjectOutcomes(awardId: string): Promise<NSFProjectOutcome | null> {
-    try {
-      const response = await this.client.get<NSFSearchResponse | string>(
-        `/awards/${encodeURIComponent(awardId)}/projectoutcomes.json`
-      );
+  private async get(
+    path: string,
+    params: NSFSearchParams | undefined,
+    signal: AbortSignal | undefined
+  ): Promise<NSFSearchResponse> {
+    const response = await this.client.get<unknown>(path, { params, signal });
+    const data = await parseResponse(response.data);
+    assertNoServiceError(data);
+    return data;
+  }
 
-      const data = await this.parseResponse<NSFSearchResponse>(response.data);
-      this.assertNoServiceError(data);
-      const award = this.normalizeAwards(data.response?.award)[0];
-      const html = award?.projectOutComesReport;
-
-      if (!award || !html) {
-        return null;
-      }
-
-      return {
-        awardId: award.id,
-        title: award.title,
-        pi: award.pdPIName,
-        awardee: award.awardeeName ?? award.awardee,
-        startDate: award.startDate,
-        expDate: award.expDate,
-        outcomesReport: htmlToText(html),
-        outcomesReportHtml: html
-      };
-    } catch (error) {
-      if (axios.isAxiosError(error) && error.response?.status === 404) {
-        return null;
-      }
-      throw this.handleError(error, 'getProjectOutcomes');
+  private extractAwards(data: NSFSearchResponse): NSFAward[] {
+    const raw = data.response?.award;
+    if (!raw) {
+      return [];
     }
+    return (Array.isArray(raw) ? raw : [raw]).map((a: RawNSFAward) => normalizeAward(a));
   }
 
-  /**
-   * Search awards by institution name
-   */
-  async searchByInstitution(
-    institutionName: string,
-    additionalParams: Partial<NSFSearchParams> = {}
-  ): Promise<{
-    awards: NSFAward[];
-    totalResults: number;
-    hasMore: boolean;
-  }> {
-    const params: NSFSearchParams = {
-      ...additionalParams,
-      awardeeName: institutionName,
-      rpp: additionalParams.rpp || 25
-    };
+  /** Normalize dates, clamp rpp, quote phrases, drop empty values */
+  private prepareParams(params: NSFSearchParams, maxPageSize: number): NSFSearchParams {
+    const query: Record<string, unknown> = {};
+    for (const [key, raw] of Object.entries(params)) {
+      const value: unknown = typeof raw === 'string' ? raw.trim() : raw;
+      if (value !== undefined && value !== null && value !== '') {
+        query[key] = value;
+      }
+    }
+    const prepared = query as NSFSearchParams;
 
-    return this.searchAwards(params);
-  }
-
-  /**
-   * Search awards by Principal Investigator
-   */
-  async searchByPI(
-    firstName: string | undefined,
-    lastName: string,
-    additionalParams: Partial<NSFSearchParams> = {}
-  ): Promise<{
-    awards: NSFAward[];
-    totalResults: number;
-    hasMore: boolean;
-  }> {
-    const params: NSFSearchParams = {
-      ...additionalParams,
-      piFirstName: firstName,
-      piLastName: lastName,
-      rpp: additionalParams.rpp || 25
-    };
-
-    return this.searchAwards(params);
-  }
-
-  /**
-   * Process date parameters to ensure correct format
-   */
-  private processDateParams(params: NSFSearchParams): NSFSearchParams {
-    const processed = { ...params };
-
-    // List of date fields that need processing
-    const dateFields = [
-      'startDateStart',
-      'startDateEnd',
-      'expDateStart',
-      'expDateEnd',
-      'dateStart',
-      'dateEnd'
-    ] as const;
-
-    for (const field of dateFields) {
-      if (processed[field]) {
-        const normalized = normalizeToNSFDate(processed[field]);
+    for (const field of DATE_FIELDS) {
+      const value = prepared[field];
+      if (value) {
+        const normalized = normalizeToNSFDate(value);
         if (!normalized) {
           // Dropping the filter would return unfiltered results as if it applied
           throw new Error(
-            `Invalid date for ${field}: ${String(processed[field])} (expected mm/dd/yyyy or yyyy-mm-dd)`
+            `Invalid date for ${field}: ${value} (expected mm/dd/yyyy or yyyy-mm-dd)`
           );
         }
-        processed[field] = normalized;
+        prepared[field] = normalized;
       }
     }
 
-    return processed;
-  }
-
-  /**
-   * The API reports rejected requests (unknown parameters, bad values) as an
-   * HTTP 200 with a serviceNotification instead of an error status. Surface
-   * them as errors rather than as an empty result set.
-   */
-  private assertNoServiceError(data: NSFSearchResponse): void {
-    const errors = (data.response?.serviceNotification ?? []).filter(
-      (n) => n.notificationType?.toUpperCase() === 'ERROR'
-    );
-    if (errors.length > 0) {
-      throw new Error(
-        errors.map((n) => `${n.notificationCode}: ${n.notificationMessage}`).join('; ')
-      );
-    }
-  }
-
-  /**
-   * Parse response data (handles both JSON and XML)
-   */
-  private async parseResponse<T>(data: unknown): Promise<T> {
-    // If data is already an object, return it
-    if (typeof data === 'object' && data !== null) {
-      return data as T;
-    }
-
-    // If data is a string, it might be XML
-    if (typeof data === 'string') {
-      try {
-        // Try to parse as JSON first
-        return JSON.parse(data) as T;
-      } catch {
-        // If JSON parsing fails, try XML
-        try {
-          const parsed: unknown = await parseStringPromise(data, {
-            explicitArray: false,
-            ignoreAttrs: true
-          });
-          return parsed as T;
-        } catch (xmlError) {
-          logger.error('Failed to parse response', { data, xmlError });
-          throw new Error('Failed to parse API response');
-        }
+    if (prepared.rpp !== undefined) {
+      prepared.rpp = Math.min(Math.max(1, Math.trunc(prepared.rpp)), maxPageSize);
+      // A page reaching past record 10000 fails upstream (AwardAPI-004), so
+      // shorten it to end at the cap
+      const offset = prepared.offset ?? 0;
+      if (offset < NSF_RESULT_CAP) {
+        prepared.rpp = Math.min(prepared.rpp, NSF_RESULT_CAP - offset);
       }
     }
 
-    throw new Error('Unexpected response format');
-  }
-
-  /**
-   * Normalize awards to always return an array
-   */
-  private normalizeAwards(awards: NSFAward | NSFAward[] | undefined): NSFAward[] {
-    if (!awards) {
-      return [];
+    for (const field of PHRASE_FIELDS) {
+      const value = prepared[field];
+      if (value && /\s/.test(value)) {
+        prepared[field] = `"${value.replace(/"/g, '')}"`;
+      }
     }
-    return Array.isArray(awards) ? awards : [awards];
+
+    return prepared;
   }
 
-  /**
-   * Handle and transform API errors
-   */
-  private handleError(error: unknown, operation: string): Error {
+  private toError(error: unknown, operation: string): Error {
     if (axios.isAxiosError(error)) {
-      const axiosError = error as AxiosError<NSFErrorResponse>;
-
-      // Extract error message from response
-      let errorMessage = `NSF API error during ${operation}`;
-
-      if (axiosError.response?.data) {
-        const errorData = axiosError.response.data;
-
-        if (errorData.response?.error) {
-          errorMessage = `${errorData.response.error.code}: ${errorData.response.error.message}`;
-        } else if (errorData.notification) {
-          errorMessage = `${errorData.notification.code}: ${errorData.notification.message}`;
-        }
+      if (axios.isCancel(error) || error.code === 'ERR_CANCELED') {
+        return new Error(`NSF API ${operation} was cancelled`);
       }
-
-      logger.error(errorMessage, {
-        operation,
-        status: axiosError.response?.status,
-        url: axiosError.config?.url
-      });
-
-      return new Error(errorMessage);
+      const status = error.response?.status;
+      const reason = status
+        ? `HTTP ${status}`
+        : error.code === 'ECONNABORTED'
+          ? 'timed out'
+          : error.message || 'network error';
+      logger.error('NSF API request failed', { operation, status, url: error.config?.url });
+      return new Error(`NSF API ${operation} failed (${reason})`);
     }
-
-    logger.error(`Unexpected error during ${operation}`, { error });
     return error instanceof Error ? error : new Error(String(error));
   }
 }
 
-// Export a default instance
-export const nsfApiClient = new NSFApiClient();
+/**
+ * The API reports rejected requests (unknown parameters, bad values) as an
+ * HTTP 200 with a serviceNotification instead of an error status. Surface
+ * them as errors rather than as an empty result set.
+ */
+export function assertNoServiceError(data: NSFSearchResponse): void {
+  // ERROR: rejected parameters (AwardAPI-002). FATAL: the request failed
+  // upstream, e.g. AwardAPI-004 for pages past record 10000.
+  const errors = (data.response?.serviceNotification ?? []).filter((n) =>
+    ['ERROR', 'FATAL'].includes(n.notificationType?.toUpperCase())
+  );
+  if (errors.length > 0) {
+    throw new Error(
+      errors.map((n) => `${n.notificationCode}: ${n.notificationMessage}`).join('; ')
+    );
+  }
+}
+
+/** Parse a response body: already-parsed JSON, a JSON string, or XML */
+export async function parseResponse(data: unknown): Promise<NSFSearchResponse> {
+  if (typeof data === 'object' && data !== null) {
+    return data;
+  }
+  if (typeof data !== 'string') {
+    throw new Error('Unexpected NSF API response format');
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(data) as unknown;
+  } catch {
+    try {
+      parsed = (await parseStringPromise(data, {
+        explicitArray: false,
+        ignoreAttrs: true
+      })) as unknown;
+    } catch {
+      throw new Error('Failed to parse NSF API response');
+    }
+  }
+  // An empty body or a bare "null" parses to null
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new Error('Failed to parse NSF API response');
+  }
+  return parsed;
+}
+
+/** Settle with the promise, or reject as cancelled when the signal aborts first */
+function withAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  const cancelled = (): Error => new Error('NSF API search was cancelled');
+  if (signal.aborted) {
+    return Promise.reject(cancelled());
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(cancelled());
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    );
+  });
+}
+
+/** Shared client configured from the environment */
+export const nsfApiClient = new NSFApiClient(configFromEnv());

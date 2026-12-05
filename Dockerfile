@@ -93,20 +93,23 @@ RUN mkdir -p /app/logs && \
 # Switch to non-root user
 USER nsf
 
-# Expose health check endpoint (for future web interface)
+# HTTP mode (MCP_TRANSPORT=http) serves /mcp and /health on this port
 EXPOSE 3000
 
-# Set environment variables
+# Set environment variables. HOST only matters in HTTP mode: bind every
+# interface inside the container (the default is loopback only).
 ENV NODE_ENV=production
 ENV LOG_LEVEL=info
+ENV HOST=0.0.0.0
+ENV PORT=3000
 
-# No HEALTHCHECK: the server speaks MCP over stdio (run with `docker run -i`),
-# so there is no HTTP endpoint to probe.
+# No HEALTHCHECK: the default command speaks MCP over stdio (run with
+# `docker run -i`). Deployments that set MCP_TRANSPORT=http probe /health.
 
 # Use dumb-init for proper signal handling
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]
 
-# Start the MCP server
+# Start the MCP server (stdio by default; MCP_TRANSPORT=http for HTTP)
 CMD ["node", "build/index.js"]
 
 # =============================================================================
