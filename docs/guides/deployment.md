@@ -56,6 +56,18 @@ sources:
   - id: development-guide
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/DEVELOPMENT.md
     title: Developer guide (DEVELOPMENT.md)
+  - id: cloud-run-env-vars
+    resource: https://cloud.google.com/run/docs/configuring/services/environment-variables
+    title: Cloud Run documentation, configuring environment variables (reserved variables)
+  - id: cloud-run-container-api
+    resource: https://cloud.google.com/run/docs/reference/rest/v1/Container
+    title: Cloud Run Admin API v1 reference, Container and EnvVar
+  - id: gcloud-logging-read
+    resource: https://cloud.google.com/sdk/gcloud/reference/logging/read
+    title: gcloud logging read reference
+  - id: systemd-exec
+    resource: https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html
+    title: systemd.exec manual (MemoryDenyWriteExecute=)
 ---
 
 # Deployment
@@ -177,7 +189,7 @@ Caveat: neither development container starts as shipped. Both the override and t
 
 The same file also contains a Kubernetes `ServiceAccount` and a `HorizontalPodAutoscaler` (1 to 50 replicas at 70% CPU and 80% memory).[^cloud-run]
 
-Caveat: `cloud-run.yaml` names the service account `nsf-awards-mcp-sa`, but `deploy.sh setup` creates `nsf-awards-mcp@<project>.iam.gserviceaccount.com`, and `deploy` uses that account. Use the same account in both. Also remove the `GOOGLE_CLOUD_PROJECT` entry before you apply the file: its `metadataResourceRef` source is not a Cloud Run `valueFrom` field. Remove the `PORT` entry too: Cloud Run reserves `PORT` and sets it itself from the container port (3000), so a service that sets it is rejected.[^cloud-run] [^gcp-deploy]
+Caveat: `cloud-run.yaml` names the service account `nsf-awards-mcp-sa`, but `deploy.sh setup` creates `nsf-awards-mcp@<project>.iam.gserviceaccount.com`, and `deploy` uses that account. Use the same account in both. Also remove the `GOOGLE_CLOUD_PROJECT` entry before you apply the file: its `metadataResourceRef` source is not a Cloud Run `valueFrom` field (Cloud Run supports only `secretKeyRef` there).[^cloud-run-container-api] Remove the `PORT` entry too: Cloud Run reserves `PORT` and sets it itself from the container port (3000), so a service that sets it is rejected.[^cloud-run] [^gcp-deploy] [^cloud-run-env-vars]
 
 `deployment/gcp/deploy.sh` wraps `gcloud`:[^gcp-deploy]
 
@@ -192,7 +204,7 @@ deployment/gcp/deploy.sh status -p my-project-id
 | `setup` | Sets the project, enables the Cloud Build, Cloud Run, Container Registry, Logging and Monitoring APIs, creates the `nsf-awards-mcp` service account, and grants it `roles/logging.logWriter` and `roles/monitoring.metricWriter`. |
 | `deploy` (default) | Runs `gcloud run deploy` with `--port 3000`, concurrency 100, timeout 300 and the service account, then curls `<url>/health`. |
 | `update` | `gcloud run services update` with a new image. |
-| `delete`, `status`, `logs` | Delete (asks for confirmation), or describe the service and recent revisions. `logs` is meant to read the last 50 log entries, but it calls `gcloud logs read`, which is not a gcloud command, so it fails. Change it to `gcloud logging read` in `deploy.sh`, or run `gcloud logging read ... --limit=50` yourself. |
+| `delete`, `status`, `logs` | Delete (asks for confirmation), or describe the service and recent revisions. `logs` is meant to read the last 50 log entries, but it calls `gcloud logs read`, which is not a gcloud command, so it fails. Change it to `gcloud logging read` in `deploy.sh`, or run `gcloud logging read ... --limit=50` yourself.[^gcloud-logging-read] |
 
 Options and defaults: `-p/--project` (or the `gcloud` default project), `-r/--region` (`us-central1`), `-i/--image` (`ghcr.io/user/nsf-awards-mcp:latest`), `--min-instances` (1), `--max-instances` (10), `--memory` (`2Gi`), `--cpu` (1), `--allow-unauthenticated` (off: the service requires authentication).[^gcp-deploy]
 
@@ -251,7 +263,7 @@ Caveats before you use these files:
 - The script tells you to install Node.js 18, but the package needs Node.js 20 or later.[^install-systemd] [^package-json]
 - The script installs production dependencies only and then runs `npm run build`. The build runs `tsc`, and `typescript` is a devDependency.[^install-systemd] [^package-json]
 - The server writes its log files to `logs/` under its working directory (`/opt/nsf-awards-mcp/logs`), not to `/var/log/nsf-awards-mcp`, which is where the logrotate rule looks.[^logger] [^install-systemd]
-- The unit sets `MemoryDenyWriteExecute=true`, which systemd documents as incompatible with JIT engines such as Node's V8. Remove it (or set it to `false`) if node fails to start under the unit.[^systemd-unit]
+- The unit sets `MemoryDenyWriteExecute=true`, which systemd documents as incompatible with JIT engines such as Node's V8. Remove it (or set it to `false`) if node fails to start under the unit.[^systemd-unit] [^systemd-exec]
 - `ExecReload` sends SIGHUP. The server installs handlers only for SIGINT and SIGTERM.[^systemd-unit] [^entry-point]
 
 ## AWS CloudFormation
@@ -304,3 +316,7 @@ The task environment sets `MCP_TRANSPORT=http`, so the container and target grou
 [^logger]: Logger configuration (src/utils/logger.ts)
 [^package-json]: package.json (version, scripts, engines, dependencies)
 [^development-guide]: Developer guide (DEVELOPMENT.md)
+[^cloud-run-env-vars]: Cloud Run documentation, configuring environment variables
+[^cloud-run-container-api]: Cloud Run Admin API v1 reference, Container and EnvVar
+[^gcloud-logging-read]: gcloud logging read reference
+[^systemd-exec]: systemd.exec manual

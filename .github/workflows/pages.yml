@@ -65,8 +65,9 @@ jobs:
             exit 1
           fi
 
+      # Also on pull requests: uploading does not deploy, and it checks the
+      # artifact step before the first deploy from main
       - name: Upload Pages artifact
-        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:
           path: ./_site
