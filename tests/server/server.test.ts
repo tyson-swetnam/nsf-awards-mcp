@@ -221,30 +221,21 @@ describe('toCallToolResult', () => {
     expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(data) }]);
   });
 
-  it('appends the paging hint for search results', () => {
-    const data = {
-      awards: [{ id: '1' }],
-      totalResults: 10,
-      offset: 0,
-      limit: 1,
-      returned: 1,
-      hasMore: true,
-      nextOffset: 1,
-      capped: false
-    };
+  it("repeats the result's paging hint as a second text block", () => {
+    const hint =
+      'Showing 1 of 10 matching awards (offset 0). More results are available: call again with offset=1.';
+    const data = { awards: [{ id: '1' }], totalResults: 10, hint };
     const result = toCallToolResult(data);
     expect(result.content).toEqual([
       { type: 'text', text: JSON.stringify(data) },
-      {
-        type: 'text',
-        text: 'Showing 1 of 10 matching awards (offset 0). More results are available: call again with offset=1.'
-      }
+      { type: 'text', text: hint }
     ]);
+    expect(result.structuredContent).toBe(data);
   });
 
-  it('does not add a hint when awards is present but totalResults is not a number', () => {
-    const result = toCallToolResult({ awards: [], totalResults: '3' });
-    expect(result.content).toHaveLength(1);
+  it('adds no second block when the data has no string hint', () => {
+    expect(toCallToolResult({ awards: [], totalResults: 3 }).content).toHaveLength(1);
+    expect(toCallToolResult({ awards: [], hint: 3 }).content).toHaveLength(1);
   });
 });
 
@@ -478,8 +469,7 @@ describe.each<[Era, string]>([
 
       expect(allPages).not.toHaveBeenCalled();
       expect(spy.mock.calls[0][0]).toMatchObject({
-        piLastName: 'Swetnam',
-        piFirstName: 'Thomas',
+        pdPIName: 'Thomas Swetnam',
         offset: 0,
         rpp: 25
       });
@@ -503,9 +493,7 @@ describe.each<[Era, string]>([
       expect(search).not.toHaveBeenCalled();
       expect(allPages).toHaveBeenCalledTimes(2);
       const params = allPages.mock.calls.map((c) => c[0]);
-      expect(params).toContainEqual(
-        expect.objectContaining({ piFirstName: 'Mingxuan', piLastName: 'Sun' })
-      );
+      expect(params).toContainEqual(expect.objectContaining({ pdPIName: 'Mingxuan Sun' }));
       expect(params).toContainEqual(expect.objectContaining({ coPDPI: 'Mingxuan Sun' }));
       expect(data).toMatchObject({ totalResults: 1, returned: 1, hasMore: false });
       const awards = data.awards as Record<string, unknown>[];

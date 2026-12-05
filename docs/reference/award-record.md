@@ -4,7 +4,7 @@ title: Award record
 description: "Fields of the normalized NSF award record, how they differ from the raw API values, and which fields summary records, full records and printFields projections carry."
 resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/utils/normalize.ts
 tags: [awards, records, normalization, output-schema]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: normalize-source
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/utils/normalize.ts
@@ -53,8 +53,8 @@ the raw values the API sends, see [Response format](../nsf-api/response-format.m
 | Where | Shape | Notes |
 |---|---|---|
 | Search tools, default `detail: "summary"` | Summary | The [summary fields](#summary-fields), in a fixed order; `coPDPI` is a list of names. |
-| Search tools, `detail: "full"` | Full | Every normalized field, including `abstractText`, the publication fields and the report HTML `projectOutComesReport`. |
-| Search tools, `printFields` | Projection | Only the named fields of the full record. Overrides `detail`. |
+| Search tools, `detail: "full"` | Full, trimmed | Every normalized field, including `abstractText`, except the report HTML `projectOutComesReport` and the publication fields, which could make one record about 75 KB. A trimmed record is about 3-5 KB. |
+| Search tools, `printFields` | Projection | Only the named fields of the full record, including `jrnl` or `projectOutComesReport` when named. Overrides `detail`. |
 | [get_award_details](../tools/get-award-details.md) | Full, trimmed | Inside `{ "award": ... }`. `projectOutComesReport` is always removed. `abstractText` is removed when `includeAbstract` is `false` (default `true`). The publication fields are removed unless `includePublications` is `true`. |
 | [nsf://award/{id}](../resources/award.md) | Full, trimmed | Bare JSON. `projectOutComesReport` and the publication fields are always removed; `abstractText` is kept. |
 | [get_project_outcomes](../tools/get-project-outcomes.md) | Not an award record | `{ awardId, title, pdPIName, awardeeName, startDate, expDate, outcomesReport, outcomesReportHtml? }`. |
@@ -142,13 +142,16 @@ awards omit some of them.[^api-types] Long-text and publication fields can make 
 
 `jrnl` entries are objects with keys such as `artTitl`, `artPageNum`, `auth`, `dgtlObjId`, `jrnlTitl`, `jrnlVol`,
 `jrnlYr` and `parPblcId`.[^api-types] The three publication fields are the `PUBLICATION_FIELDS` that
-`get_award_details` and the award resource drop by default.[^normalize-source]
+`get_award_details` and the award resource drop by default.[^normalize-source] Search tools with `detail: "full"`
+drop them and `projectOutComesReport` too; only `printFields` brings them back into a search
+record.[^shared-source] [^tool-schema]
 
 ## printFields projections
 
 `printFields` is a comma-separated list of field names, such as `"id,title,abstractText,estimatedTotalAmt"`. The
 server splits it on commas, trims each name, ignores empty names, and keeps only the matching fields of the full
-normalized record. Unknown names are ignored, and the fields keep the record's order, not the order you
+normalized record, before anything is removed, so it can name `jrnl`, `publicationResearch`,
+`publicationConference` or `projectOutComesReport`. Unknown names are ignored, and the fields keep the record's order, not the order you
 listed.[^normalize-source] [^tool-schema]
 
 Use the normalized names (`piMiddleInitial`, `hasOutcomesReport`). In a projection, `coPDPI` is the array of person

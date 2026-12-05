@@ -3,7 +3,7 @@ type: Guide
 title: Troubleshooting
 description: "Symptoms, causes and fixes for common problems: tools that do not appear, install and build failures, failing tool calls, HTTP 403 and connection errors, Docker and deployment health checks, and where to find logs."
 tags: [troubleshooting, errors, logs, http, docker]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: usage-guide
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/USAGE.md
@@ -68,6 +68,12 @@ sources:
   - id: systemd-unit
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/deployment/systemd/nsf-awards-mcp.service
     title: systemd unit file
+  - id: tool-schemas
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/types/mcp-tools.types.ts
+    title: Tool input schemas (keyword checks)
+  - id: pi-tool
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/search-by-pi.ts
+    title: search_by_pi handler (name parameters)
 ---
 
 # Troubleshooting
@@ -128,9 +134,11 @@ The client retries network errors, timeouts, HTTP 429 and HTTP 5xx responses wit
 | `AwardAPI-002: Invalid parameter(s) ...` | The NSF API rejected a parameter. The API reports this as HTTP 200 with a notice, and the server turns it into an error.[^api-client] [^readme] |
 | `Search matches <n> awards, more than the 250 that can be merged; narrow it (e.g. add firstName, institution, stateCode or a date range)` | `search_by_pi` with `includeCoPIs` matched too many awards. Add the suggested filters.[^api-client] |
 | `NSF API search failed (HTTP 503)`, `NSF API award lookup failed (timed out)`, `NSF API project outcomes lookup failed (...)` | The request failed after all retries. The text in parentheses is the HTTP status, `timed out`, or the network error. On slow networks, raise `NSF_API_TIMEOUT_MS`.[^api-client] [^usage-guide] |
+| `NSF API award lookup failed (HTTP 404)` | Not a missing award (the API answers those with HTTP 200 and an empty list). The API URL is wrong or the API has moved: check `NSF_API_BASE_URL`. A 404 is not retried.[^api-client] |
 | `NSF API search was cancelled` | The client cancelled the call.[^api-client] |
-| `Unexpected NSF API response format`, `Failed to parse NSF API response` | The API sent a body the client cannot read. Check the API with the `curl` command above.[^api-client] |
+| `Unexpected NSF API response format`, `Failed to parse NSF API response`, `Unexpected NSF API response (no "response" object, content-type <type>)` | The API sent a body the client cannot read, or one that is not an NSF reply (an HTML error page, `{}`, a proxy's JSON error). Check the API with the `curl` command above, and `NSF_API_BASE_URL`.[^api-client] |
 | `Input validation error: Invalid arguments for tool <tool>: ...` | The arguments failed the input schema before any API call: a bad date, a reversed range, `limit` outside 1 to 25, a non-numeric `awardId`, or a missing required field.[^usage-guide] [^readme] |
+| `keyword has an unmatched double quote`, `keyword has an unmatched parenthesis`, `keyword can hold only one quoted phrase ...` | The API fails on an unmatched quote or parenthesis, and reads everything from the first quote to the last as one phrase. Quote one phrase and join other words with uppercase `AND`, for example `"wildfire smoke" AND health`.[^tool-schemas] |
 
 For resources, an unknown award or a missing report returns a resource-not-found error (`No NSF award with ID <id>`, `No Project Outcomes Report for award <id>`).[^server-factory] [Errors](../reference/errors.md) describes every error in detail.
 
@@ -140,6 +148,8 @@ For resources, an unknown award or a missing report returns a resource-not-found
 |---|---|
 | A name search returns nothing | Drop the first name, or check the institution's official name.[^usage-guide] Institutions are matched as phrases, so use the full name ("Massachusetts Institute of Technology", not "MIT"). |
 | A first-name search returns other people's awards | A first name on its own is fuzzy. Pair it with a last name.[^usage-guide] |
+| A `piLastName` search also returns longer surnames (`Roos` finds Roosevelt) | `piLastName` is a prefix match. Use `pdPIName` with the full name, or `search_by_pi`, which sends `pdPIName` (plus `piLastName` for a surname alone).[^pi-tool] |
+| A keyword search returns too much | Words separated by spaces match any of them. Join them with uppercase `AND` to require all (`CAREER AND "machine learning"`).[^tool-schemas] |
 | A city search matches other cities | `awardeeCity` matches any word. Pair it with a state code.[^readme] |
 | `capped: true`, or a total of `10000+` | The API counts and serves at most 10,000 matches. Narrow the search with a keyword, state or date range.[^usage-guide] |
 | A page repeats or skips one award | Awards with the same start date can change order between calls. This is API behavior.[^readme] |
@@ -202,3 +212,5 @@ Open an issue at https://github.com/tyson-swetnam/nsf-awards-mcp/issues with you
 [^gcp-deploy]: Cloud Run deployment script
 [^cloudformation]: AWS CloudFormation template
 [^systemd-unit]: systemd unit file
+[^tool-schemas]: Tool input schemas (keyword checks)
+[^pi-tool]: search_by_pi handler (name parameters)

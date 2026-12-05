@@ -3,14 +3,14 @@ type: Reference
 title: Shared search parameters
 description: "Paging, record shaping, status and date and amount range parameters that the three search tools share, with their defaults, limits and NSF API mappings."
 tags: [search, paging, parameters, tools]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: tool-schema
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/types/mcp-tools.types.ts
     title: Tool input and output schemas
   - id: shared-tools
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/shared.ts
-    title: Shared tool helpers (record shaping, status mapping, search envelope)
+    title: Shared tool helpers (record shaping, status mapping, search envelope, paging hint)
   - id: api-client
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/client/nsf-api-client.ts
     title: NSF API client
@@ -76,8 +76,8 @@ Descriptions are the exact strings in the Zod schemas, which clients see in `too
 |---|---|---|---|---|---|
 | `offset` | integer | `0` | `0` to `9999` | `offset` | 0-based record offset for paging (use nextOffset from the previous result) |
 | `limit` | integer | `25` | `1` to `25` | `rpp` | Results per page (1-25) |
-| `detail` | `"summary" \| "full"` | `"summary"` | one of the two values | none (applied by the server) | summary (default): compact records (id, title, PI, institution, dates, amounts, program, status). full: complete records including abstract, publications and outcome report |
-| `printFields` | string | none | comma-separated field names | none (applied by the server) | Comma-separated fields to return instead of the detail preset, e.g. "id,title,abstractText,estimatedTotalAmt" (any field of the full record) |
+| `detail` | `"summary" \| "full"` | `"summary"` | one of the two values | none (applied by the server) | summary (default): compact records (id, title, PI, institution, dates, amounts, program, status). full: complete records with the abstract, about 3-5 KB each, so lower limit; publications and the outcomes report are left out (name them in printFields, or use get_award_details / get_project_outcomes) |
+| `printFields` | string | none | comma-separated field names | none (applied by the server) | Comma-separated fields to return instead of the detail preset, e.g. "id,title,abstractText,estimatedTotalAmt" (any field of the full record, including jrnl and projectOutComesReport) |
 | `status` | `"active" \| "expired" \| "all"` | none (treated as `all`) | one of the three values | `ActiveAwards` or `ExpiredAwards` | Award status filter (default all) |
 | `startDateFrom` | string (date) | none | valid date; not after `startDateTo` | `startDateStart` | Award start date on or after (mm/dd/yyyy or yyyy-mm-dd) |
 | `startDateTo` | string (date) | none | valid date | `startDateEnd` | Award start date on or before (mm/dd/yyyy or yyyy-mm-dd) |
@@ -108,7 +108,7 @@ true.[^shared-tools]
 and `limit` to it locally. See [search_by_pi](search-by-pi.md).
 
 The full envelope (`awards`, `totalResults`, `offset`, `limit`, `returned`, `hasMore`, `nextOffset`, `capped`,
-`pageSummary`) and the paging hint text are documented in [Search results](../reference/search-results.md).
+`pageSummary`, `hint`) and the paging hint text are documented in [Search results](../reference/search-results.md).
 
 ## Record shaping: detail and printFields
 
@@ -116,7 +116,9 @@ Every search record starts as the normalized full record (see [Award record](../
 server then shapes each record in this order:[^shared-tools]
 
 1. If `printFields` is set, keep only the named fields. `printFields` wins over `detail`.
-2. Otherwise, with `detail: "full"`, return the complete normalized record.
+2. Otherwise, with `detail: "full"`, return the normalized record without the outcomes report HTML
+   (`projectOutComesReport`) and the publication fields (`jrnl`, `publicationResearch`, `publicationConference`).
+   With them, one record could reach about 75 KB; without them it is about 3-5 KB.[^shared-tools] [^tool-schema]
 3. Otherwise (the default `detail: "summary"`), return a summary record.
 
 **Summary records** keep these fields, in this fixed order, and omit absent values: `id`, `title`, `pdPIName`,
@@ -126,10 +128,14 @@ summary, `coPDPI` is a list of names (no emails), with ` (Former)` appended for 
 award.[^normalize]
 
 **`printFields`** is split at commas, each name is trimmed, and empty names are dropped. Names that are not fields of
-the record are ignored. The projection reads the normalized record, so use normalized names such as
+the record are ignored. The projection reads the whole normalized record, so it can still name the fields that
+`detail: "full"` leaves out, such as `jrnl` or `projectOutComesReport`.[^shared-tests] Use normalized names such as
 `piMiddleInitial` and `hasOutcomesReport`, and expect `coPDPI` as a list of `{ name, email, former }`
 objects.[^normalize] [^usage-guide] Use `printFields` when you need one or two extra fields across many awards: a
-`detail: "full"` record includes the abstract and publications.[^usage-guide]
+`detail: "full"` record includes the abstract and every other field except the outcomes report and
+publications.[^usage-guide] [^shared-tools] For those, name them in `printFields` or call
+[get_award_details](get-award-details.md) (`includePublications`) or
+[get_project_outcomes](get-project-outcomes.md).
 
 The NSF API has its own `printFields` parameter, but it is ignored (full records always come back), so the server
 never sends it.[^api-behaviour]
@@ -213,7 +219,7 @@ Input validation error: Invalid arguments for tool search_nsf_awards: startDateT
 ```
 
 [^tool-schema]: Tool input and output schemas
-[^shared-tools]: Shared tool helpers (record shaping, status mapping, search envelope)
+[^shared-tools]: Shared tool helpers (record shaping, status mapping, search envelope, paging hint)
 [^api-client]: NSF API client
 [^normalize]: Award normalization, summary fields and field projection
 [^date-utils]: Date parsing and normalization

@@ -4,14 +4,14 @@ title: Request flow
 description: "How a tool call travels from the transport through createServer, the tool handler and the NSF API client, and how results, errors and output schemas are shaped on the way back."
 resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/server.ts
 tags: [architecture, server, tools, errors, output-schema]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: server-source
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/server.ts
-    title: src/server.ts (createServer, registerTool, toCallToolResult, pagingHint)
+    title: src/server.ts (createServer, registerTool, toCallToolResult)
   - id: tools-shared
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/shared.ts
-    title: src/tools/shared.ts (ToolDefinition, NotFoundError, shapeAward, statusParams, buildSearchOutput)
+    title: src/tools/shared.ts (ToolDefinition, NotFoundError, shapeAward, statusParams, buildSearchOutput, pagingHint)
   - id: tools-index
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/index.ts
     title: src/tools/index.ts
@@ -117,13 +117,13 @@ Tool inputs are not API parameters. Handlers map the friendlier tool names to th
 | `institutionName` (search_by_institution), `institution` (search_by_pi) | `awardeeName` |
 | `stateCode` | `awardeeStateCode` |
 | `city` (search_by_institution) | `awardeeCity` |
-| `firstName` / `lastName` (search_by_pi) | `piFirstName` / `piLastName`, or `coPDPI` for the Co-PI search |
+| `firstName` / `lastName` (search_by_pi) | `pdPIName="<firstName> <lastName>"`; with `lastName` alone, `pdPIName` and `piLastName`; `coPDPI` for the Co-PI search |
 
 `statusParams(status, includeExpired)` resolves `status`, falling back to `active` when `includeExpired` is `false` and to `all` otherwise. It returns `{ ActiveAwards: true }` for `active`, `{ ExpiredAwards: true }` for `expired`, and no flag for `all`.[^tools-shared] The full parameter lists are in [Shared search parameters](../tools/shared-search-parameters.md).
 
 ## From data to a tool result
 
-A handler returns plain data. Search tools build it with `buildSearchOutput()`, which produces `{awards, totalResults, offset, limit, returned, hasMore, nextOffset?, capped, pageSummary}` and shapes each record with `shapeAward()` (see [Normalization](normalization.md) and [Search results](../reference/search-results.md)).[^tools-shared]
+A handler returns plain data. Search tools build it with `buildSearchOutput()`, which produces `{awards, totalResults, offset, returned, hasMore, nextOffset?, capped, limit, pageSummary, hint}` and shapes each record with `shapeAward()` (see [Normalization](normalization.md) and [Search results](../reference/search-results.md)).[^tools-shared]
 
 The `registerTool` wrapper times the call, logs `Tool call completed` with the tool name and elapsed milliseconds, and passes the data to `toCallToolResult()`:[^server-source]
 
@@ -131,19 +131,19 @@ The `registerTool` wrapper times the call, logs `Tool call completed` with the t
 {
   "content": [
     { "type": "text", "text": "<JSON.stringify(data)>" },
-    { "type": "text", "text": "<paging hint, search results only>" }
+    { "type": "text", "text": "<data.hint, search results only>" }
   ],
   "structuredContent": "<data>"
 }
 ```
 
-The second text block, the paging hint from `pagingHint()`, is appended only when `data.awards` is an array and `data.totalResults` is a number, which is true only for the search envelope.[^server-source] It reads:
+The second text block repeats `data.hint`, and is appended only when `data.hint` is a string. `buildSearchOutput()` sets `hint` with `pagingHint()` (both in `src/tools/shared.ts`), so only the search envelope has one.[^server-source][^tools-shared] The hint is in the data itself because some clients, Claude Code among them, forward only the structured content or the first block to the model, so a hint only in the second block never reached it.[^server-source] It reads:
 
 ```text
 Showing <returned> of <total> matching awards (offset <offset>). More results are available: call again with offset=<nextOffset>. The NSF API caps counts and paging at 10,000; narrow the search to reach the rest.
 ```
 
-The middle sentence appears only when `hasMore` is true and `nextOffset` is defined. The last sentence and the `10000+` form of `<total>` appear only when `capped` is true.[^server-source][^server-tests]
+The middle sentence appears only when `hasMore` is true and `nextOffset` is defined. The last sentence and the `10000+` form of `<total>` appear only when `capped` is true.[^tools-shared][^server-tests]
 
 ## Errors
 
@@ -151,7 +151,7 @@ A tool call can fail in three places. All three reach the client as a tool resul
 
 | Where | Cause | Message |
 |---|---|---|
-| Input validation (SDK, before the handler) | Arguments fail the Zod input schema, e.g. a bad date, a reversed range, `limit` 0, a missing `lastName`, a non-numeric award id | The Zod issue, e.g. `Invalid date: expected mm/dd/yyyy or yyyy-mm-dd`, `startDateFrom (06/01/2024) is after startDateTo (01/01/2024)`, `Award IDs are numeric (e.g. 2632685)` |
+| Input validation (SDK, before the handler) | Arguments fail the Zod input schema, e.g. a bad date, a reversed range, `limit` 0, a missing `lastName`, a non-numeric award id, a `keyword` with an unmatched quote or two quoted phrases | The Zod issue, e.g. `Invalid date: expected mm/dd/yyyy or yyyy-mm-dd`, `startDateFrom (06/01/2024) is after startDateTo (01/01/2024)`, `Award IDs are numeric (e.g. 2632685)`, `keyword has an unmatched double quote` |
 | The handler | The handler or the client throws: `NotFoundError`, a rejected API parameter, a transport failure, a cancellation | The thrown error's `message` |
 | Output validation (SDK, after the handler) | `structuredContent` does not match the output schema | Contains `Output validation error` |
 
@@ -181,8 +181,8 @@ The package is an ES module (`"type": "module"`) compiled by `tsc` with `module:
 
 Jest runs the code as CommonJS through ts-jest with `isolatedModules`. Its `moduleNameMapper` strips the `.js` suffix from imports, and maps `src/version.ts`, which uses `import.meta`, to `tests/support/version.ts`, which reads the same `package.json`.[^claude-md][^dev-guide] If Jest fails on `import.meta`, something imports `src/version.ts` through a path the mapper does not match; import it as `./version.js` or `../version.js`.[^dev-guide] See [Testing](../development/testing.md).
 
-[^server-source]: src/server.ts (createServer, registerTool, toCallToolResult, pagingHint)
-[^tools-shared]: src/tools/shared.ts (ToolDefinition, NotFoundError, shapeAward, statusParams, buildSearchOutput)
+[^server-source]: src/server.ts (createServer, registerTool, toCallToolResult)
+[^tools-shared]: src/tools/shared.ts (ToolDefinition, NotFoundError, shapeAward, statusParams, buildSearchOutput, pagingHint)
 [^tools-index]: src/tools/index.ts
 [^tool-modules]: Tool modules in src/tools
 [^tool-schemas]: Tool input and output schemas

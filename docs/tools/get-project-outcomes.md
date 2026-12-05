@@ -4,7 +4,7 @@ title: get_project_outcomes
 description: "Lookup tool that returns the Project Outcomes Report of one NSF award as plain text, with the report HTML as filed on request."
 resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/get-project-outcomes.ts
 tags: [lookup, outcomes, awards, tools]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: tool-handler
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/get-project-outcomes.ts
@@ -85,8 +85,8 @@ response.[^tool-schema] [^api-client]
 - **Endpoint.** The client calls [GET /awards/{id}/projectoutcomes.json](../nsf-api/project-outcomes.md). It returns
   `response.award[]`, the same full record as the detail endpoint. The report is the HTML field
   `projectOutComesReport` (capital C), which older awards and active awards lack.[^api-behaviour]
-- **No report.** When the award does not exist (HTTP 200 with an empty list, or an HTTP 404) or its record has no
-  report, the client returns nothing and the tool fails with:[^api-client] [^tool-handler]
+- **No report.** When the award does not exist (HTTP 200 with an empty `award` list) or its record has no report,
+  the client returns nothing and the tool fails with:[^api-client] [^tool-handler]
 
   ```text
   No Project Outcomes Report for award <awardId>: the award does not exist, is still active, or predates outcome reports
@@ -94,10 +94,16 @@ response.[^tool-schema] [^api-client]
 
 - **Plain text.** The text version is made from the HTML: `script` and `style` blocks are removed; `<br>` and the ends
   of `p`, `div`, `li`, headings and table rows become line breaks; list items start with `- `; other tags are
-  stripped; a tag cut off at the end of a truncated report is dropped; HTML entities are decoded; and runs of blank
-  lines are collapsed.[^html-utils]
+  stripped; a tag cut off at the end of a truncated report is dropped; every HTML5 named entity (such as `&rsquo;` or
+  `&mdash;`) and numeric entity is decoded, once, so `&amp;rsquo;` becomes `&rsquo;`; an out-of-range numeric entity
+  becomes U+FFFD; non-breaking spaces become plain spaces and soft hyphens are removed; and runs of blank lines are
+  collapsed.[^html-utils]
 - **Other failures.** Transport errors and API error notices propagate as tool errors, for example
-  `NSF API project outcomes lookup failed (timed out)`.[^api-client] [^outcomes-tests] See
+  `NSF API project outcomes lookup failed (timed out)`.[^api-client] [^outcomes-tests] An HTTP 404 is one of these
+  errors, `NSF API project outcomes lookup failed (HTTP 404)`, and is not retried: the live API never answers a
+  missing award with 404, so a 404 means the API has moved or broken. A body without a `response` object (an HTML
+  page, `{}`, a JSON error object) fails with `Unexpected NSF API response (no "response" object, content-type
+  <type>)` instead of reading as "no report".[^api-client] See
   [Errors](../reference/errors.md).
 
 ## Examples

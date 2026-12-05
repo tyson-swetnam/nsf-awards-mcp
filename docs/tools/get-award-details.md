@@ -4,7 +4,7 @@ title: get_award_details
 description: "Lookup tool that returns the full normalized record of one NSF award, found by its numeric award ID."
 resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/get-award-details.ts
 tags: [lookup, awards, tools]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: tool-handler
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/get-award-details.ts
@@ -94,8 +94,11 @@ the API do not cause tool errors.[^tool-schema]
 - **Endpoint.** The client calls [GET /awards/{id}.json](../nsf-api/award-by-id.md) with the ID URL-encoded in the
   path.[^api-client]
 - **Missing award.** The API answers a missing ID with HTTP 200 and an empty `award` list, not a 404.[^api-behaviour]
-  The client returns no record for that (and also for an HTTP 404), and the tool fails with
-  `No NSF award found with ID <awardId>`.[^api-client] [^tool-handler]
+  The client returns no record for that, and the tool fails with `No NSF award found with ID <awardId>`.[^api-client]
+  [^tool-handler] An HTTP 404 is not read as a missing award: it fails with
+  `NSF API award lookup failed (HTTP 404)` and is not retried, because it means the API has moved or broken. A body
+  without a `response` object (an HTML page, `{}`, a JSON error object) fails with
+  `Unexpected NSF API response (no "response" object, content-type <type>)`.[^api-client]
 - **Other failures.** Transport errors and API error notices propagate unchanged as tool errors, for example
   `NSF API award lookup failed (HTTP 503)` after the client's retries.[^api-client] [^details-tests] See
   [Errors](../reference/errors.md).

@@ -4,7 +4,7 @@ title: Normalization
 description: "How raw NSF API records become normalized NSFAward objects, and how the server shapes them into summaries, full records and printFields projections, normalizes dates, and converts outcome report HTML to text."
 resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/utils/normalize.ts
 tags: [architecture, normalization, records, dates, html]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: normalize-source
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/utils/normalize.ts
@@ -36,6 +36,12 @@ sources:
   - id: claude-md
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/CLAUDE.md
     title: CLAUDE.md, Architecture, Testing and Live API behaviour sections
+  - id: package-json
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/package.json
+    title: package.json (runtime dependencies, including entities)
+  - id: html-utils-tests
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/tests/utils/html-utils.test.ts
+    title: htmlToText tests
 ---
 
 # Normalization
@@ -104,13 +110,13 @@ In a summary, `coPDPI` is a list of names only; a former Co-PI is written as `"<
 
 ### printFields projections
 
-`parseFieldList(fields)` splits the comma-separated string, trims each name and drops blanks. `pickFields(record, fields)` keeps the record's own entries whose key is in that list. Unknown names are ignored, and the fields come out in the record's order, not the requested order.[^normalize-source] A projection is taken from the full normalized record, so it can include any field, and `coPDPI` and `pi` keep their person objects. The NSF API itself ignores its `printFields` parameter, so the projection is done here, after the full record arrives.[^claude-md]
+`parseFieldList(fields)` splits the comma-separated string, trims each name and drops blanks. `pickFields(record, fields)` keeps the record's own entries whose key is in that list. Unknown names are ignored, and the fields come out in the record's order, not the requested order.[^normalize-source] A projection is taken from the full normalized record, so it can include any field (including `jrnl` and `projectOutComesReport`, which `detail: "full"` leaves out), and `coPDPI` and `pi` keep their person objects. The NSF API itself ignores its `printFields` parameter, so the projection is done here, after the full record arrives.[^claude-md]
 
 A `printFields` value with no names in it after splitting, such as `","`, still takes precedence over `detail` and yields empty records.[^tools-shared][^normalize-source]
 
 ### Full records and lookups
 
-`detail: "full"` returns every field of the normalized record, including `abstractText`, the publication fields and `projectOutComesReport`.[^tools-shared][^tool-schemas]
+`detail: "full"` returns every field of the normalized record, including `abstractText`, except `projectOutComesReport` and the `PUBLICATION_FIELDS` (`jrnl`, `publicationResearch`, `publicationConference`). `shapeAward` copies the record and deletes them, because with them one record can reach about 75 KB; without them a record is about 3-5 KB. `printFields`, `get_award_details` (with `includePublications`) and `get_project_outcomes` still reach those fields.[^tools-shared][^tool-schemas]
 
 The single-award paths trim records differently:
 
@@ -153,16 +159,17 @@ The other helpers in the file:[^date-utils][^tool-schemas]
 
 ## HTML to text
 
-Project Outcomes Reports arrive as HTML in the `projectOutComesReport` field. `getProjectOutcomes` converts them with `htmlToText()` from [`src/utils/html-utils.ts`](https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/utils/html-utils.ts), and keeps the original HTML as `outcomesReportHtml`.[^client-source] The conversion is deliberately minimal. In order, it:[^html-utils]
+Project Outcomes Reports arrive as HTML in the `projectOutComesReport` field. `getProjectOutcomes` converts them with `htmlToText()` from [`src/utils/html-utils.ts`](https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/utils/html-utils.ts), and keeps the original HTML as `outcomesReportHtml`.[^client-source] The conversion is deliberately small; entity decoding uses `decodeHTML` from the `entities` package, a runtime dependency.[^package-json] In order, it:[^html-utils]
 
 1. Removes `<script>` and `<style>` elements with their content.
 2. Turns `<br>` into a line break, and the closing tags `</p>`, `</div>`, `</li>`, `</h1>` to `</h6>` and `</tr>` into line breaks.
 3. Turns each opening `<li>` into `- `.
 4. Strips every remaining tag, then drops a dangling tag fragment at the end (some reports are cut off mid-tag).
-5. Decodes numeric entities (decimal and hex, up to `0x10FFFF`) and the named entities `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and `&nbsp;` (to a plain space). Other named entities are left as they are.
-6. Removes carriage returns, spaces and tabs at line ends, and indentation at line starts.
-7. Empties lines that hold only an empty bullet (`-`). The line break stays, so each such line becomes a blank line.
-8. Collapses three or more line breaks into two, and trims the result.
+5. Decodes every HTML5 named entity (such as `&rsquo;`, `&mdash;`, `&shy;` and the case-sensitive `&Delta;`/`&delta;`) and every numeric entity, decimal or hex. Each entity is decoded once, so `&amp;rsquo;` becomes the text `&rsquo;`. A numeric entity outside the Unicode range (above `0x10FFFF`) becomes U+FFFD, the replacement character, as in browsers. Unknown names such as `&bogus;` stay as written. Entities are decoded after the tags are stripped, so an encoded `&lt;b&gt;` survives as text.[^html-utils][^html-utils-tests]
+6. Turns non-breaking spaces (U+00A0, from `&nbsp;` or literal) into plain spaces, and removes soft hyphens (U+00AD, from `&shy;` or literal), which only break text matching.[^html-utils][^html-utils-tests]
+7. Removes carriage returns, spaces and tabs at line ends, and indentation at line starts.
+8. Empties lines that hold only an empty bullet (`-`). The line break stays, so each such line becomes a blank line.
+9. Collapses three or more line breaks into two, and trims the result.
 
 The plain text is what `get_project_outcomes` and the `nsf://award/{id}/outcomes` resource return; see [get_project_outcomes](../tools/get-project-outcomes.md) and [nsf://award/{id}/outcomes](../resources/award-outcomes.md).[^server-source]
 
@@ -180,3 +187,5 @@ Unit tests build their data from real, trimmed API responses in [`tests/fixtures
 [^html-utils]: src/utils/html-utils.ts
 [^client-source]: src/client/nsf-api-client.ts
 [^claude-md]: CLAUDE.md, Architecture, Testing and Live API behaviour sections
+[^package-json]: package.json (runtime dependencies, including entities)
+[^html-utils-tests]: htmlToText tests

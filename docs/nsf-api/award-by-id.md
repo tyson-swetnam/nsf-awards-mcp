@@ -4,7 +4,7 @@ title: "GET /awards/{id}.json"
 description: The NSF Award API detail endpoint, which returns the full record of one award by its numeric id, or an empty list when the id matches nothing.
 resource: "https://www.research.gov/awardapi-service/v1/awards/{id}.json"
 tags: [nsf-api, award, endpoint, upstream]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: nsf-api-docs
     resource: https://www.research.gov/common/webapi/awardapisearch-v1.htm
@@ -44,7 +44,9 @@ sources:
 
 The body uses the same envelope as [the search endpoint](award-search.md): `response.award` is a list, here with at most one record. The record has the full field set, including `abstractText`, publications (`jrnl`, `publicationResearch`, `publicationConference`)[^tool-schema] and, when one was filed, the outcomes report HTML in `projectOutComesReport`. The detail endpoint and the [outcomes endpoint](project-outcomes.md) return the same full record.[^api-behaviour]
 
-Caveat: a missing award id is not a 404. The API returns HTTP 200 with `award: []`.[^api-behaviour]
+Caveat: a missing award id is not a 404. The API returns HTTP 200 with `award: []`.[^api-behaviour] The client
+therefore reads only that empty list as "not found"; a 404 means the API has moved or broken, and is an
+error.[^api-client]
 
 ## Request
 
@@ -64,10 +66,11 @@ Callers check the id before they call the client. The tool schema accepts a trim
 |---|---|---|
 | Award exists | `response.award` holds one full record. The client treats a single record object as a one-item list. | The record after `normalizeAward`. See [Response format](response-format.md#normalization). |
 | Id matches nothing | HTTP 200, `{"response": {"award": [], "metadata": {"offset": 0, "rpp": 25, "totalCount": 0}}}` (fixture `award-missing.json`)[^fixtures] | `null` |
-| HTTP 404 | The live API answers a missing id with HTTP 200 instead. The client still handles a 404 defensively. | `null`, without a retry[^client-tests] |
+| HTTP 404 | The live API answers a missing id with HTTP 200 instead, so a 404 means the API has moved or broken. | Throws `NSF API award lookup failed (HTTP 404)`, without a retry[^client-tests] |
 | `serviceNotification` of type `ERROR` or `FATAL` | HTTP 200 with notices | Throws `<code>: <message>` |
 | Other failure | Network error, timeout, 429 or 5xx (retried first), or any other status | Throws `NSF API award lookup failed (<reason>)`, or `NSF API award lookup was cancelled` |
 | Unparseable body | Not JSON or XML, or an empty or `null` body | Throws `Failed to parse NSF API response` (or `Unexpected NSF API response format`) |
+| No `response` object | An HTML page, `{}`, a JSON error object, or a `response` that is not an object | Throws `Unexpected NSF API response (no "response" object, content-type <type>)` instead of returning `null`[^client-tests] |
 
 The retry rules are the same as for [the search endpoint](award-search.md#failures-and-retries).[^api-client]
 

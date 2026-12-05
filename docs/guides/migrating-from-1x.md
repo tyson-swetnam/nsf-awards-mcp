@@ -3,7 +3,7 @@ type: Guide
 title: Migrating from 1.x
 description: "The breaking changes in version 2.0.0 (result envelopes, summary records, normalized values, removed and deprecated parameters, stricter input) and how to update callers."
 tags: [migration, breaking-changes, upgrade, v2]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: readme
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/README.md
@@ -57,7 +57,7 @@ The README's migration notes list these changes.[^readme]
 
 ## Search results are an object
 
-Search tools now return an envelope as `structuredContent`. `content[0]` holds the same object as JSON text, and `content[1]` is a paging hint for text-only clients:[^readme]
+Search tools now return an envelope as `structuredContent`. `content[0]` holds the same object as JSON text, and `content[1]` is a paging hint for text-only clients.[^readme] The same hint is also the envelope's `hint` field, because some clients pass only the structured content or the first block to the model:[^tools-shared] [^server-factory]
 
 ```json
 {
@@ -69,7 +69,8 @@ Search tools now return an envelope as `structuredContent`. `content[0]` holds t
   "hasMore": true,
   "nextOffset": 25,
   "capped": false,
-  "pageSummary": { "totalEstimatedAmt": 12345678, "byInstitution": { "...": 3 }, "byProgram": { "...": 2 } }
+  "pageSummary": { "totalEstimatedAmt": 12345678, "byInstitution": { "...": 3 }, "byProgram": { "...": 2 } },
+  "hint": "Showing 25 of 981 matching awards (offset 0). More results are available: call again with offset=25."
 }
 ```
 
@@ -87,8 +88,8 @@ Each search record now carries only these fields, in this order (absent values a
 
 In summaries, `coPDPI` is a list of names, with ` (Former)` appended for Co-PIs who left the award.[^normalize] To get more:
 
-- `detail: "full"` returns every field the API sends, including the abstract, publications and the outcome report HTML (`projectOutComesReport`).[^usage-guide]
-- `printFields: "id,title,abstractText,estimatedTotalAmt"` returns only the named fields of the normalized full record. Use normalized names (`piMiddleInitial`, `hasOutcomesReport`); unknown names are ignored.[^usage-guide]
+- `detail: "full"` returns every field the API sends, including the abstract, except the publications (`jrnl`, `publicationResearch`, `publicationConference`) and the outcome report HTML (`projectOutComesReport`). Without them a record is about 3-5 KB, so lower `limit` for full pages.[^tools-shared] [^tool-schemas]
+- `printFields: "id,title,abstractText,estimatedTotalAmt"` returns only the named fields of the normalized full record, including `jrnl` or `projectOutComesReport` when you name them. Use normalized names (`piMiddleInitial`, `hasOutcomesReport`); unknown names are ignored.[^usage-guide] [^tool-schemas]
 - `get_award_details` returns one full record.
 
 The search tools share these parameters; see [Shared search parameters](../tools/shared-search-parameters.md).

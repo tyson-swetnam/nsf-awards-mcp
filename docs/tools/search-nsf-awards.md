@@ -4,7 +4,7 @@ title: search_nsf_awards
 description: "The general NSF award search tool, which exposes every filter the live NSF Award API honours and returns one page of award records."
 resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/search-awards.ts
 tags: [search, awards, tools]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: tool-handler
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/search-awards.ts
@@ -14,13 +14,13 @@ sources:
     title: Tool input and output schemas
   - id: shared-tools
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/shared.ts
-    title: Shared tool helpers (record shaping, status mapping, search envelope)
+    title: Shared tool helpers (record shaping, status mapping, search envelope, paging hint)
   - id: api-client
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/client/nsf-api-client.ts
     title: NSF API client
   - id: server
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/server.ts
-    title: MCP server factory, tool registration and paging hint
+    title: MCP server factory, instructions, tool registration and toCallToolResult
   - id: search-tests
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/tests/tools/search-awards.test.ts
     title: search_nsf_awards tests
@@ -39,6 +39,9 @@ sources:
   - id: api-behaviour
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/CLAUDE.md
     title: Live API behaviour notes in CLAUDE.md
+  - id: live-api-tests
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/tests/live/api.live.test.ts
+    title: Live NSF API tests (name and keyword matching)
 ---
 
 # search_nsf_awards
@@ -76,7 +79,7 @@ boolean. Each one is sent under the NSF API name in the last column.[^tool-handl
 
 | Parameter | Type | Constraints | NSF API parameter | Description |
 |---|---|---|---|---|
-| `keyword` | string | | `keyword` | Free-text search across award fields (title, abstract, ...). Several words match awards containing any of them; put a phrase in double quotes to match it exactly |
+| `keyword` | string | balanced double quotes and parentheses; at most one quoted phrase | `keyword` | Free-text search across award fields (title, abstract, ...). Words separated by spaces match awards containing ANY of them; join them with uppercase AND to require all (e.g. CAREER AND "machine learning"). Put one phrase in double quotes to match it exactly; the API cannot take more than one quoted phrase |
 | `id` | string | | `id` | NSF award ID (7 digits) |
 | `ueiNumber` | string | | `ueiNumber` | Awardee Unique Entity Identifier (UEI) |
 | `parentUeiNumber` | string | | `parentUeiNumber` | Parent organization UEI |
@@ -95,7 +98,7 @@ boolean. Each one is sent under the NSF API name in the last column.[^tool-handl
 | `dateEnd` | string (date) | valid date | `dateEnd` | Award action date (the record's "date" field) on or before (mm/dd/yyyy or yyyy-mm-dd) |
 | `fundsObligatedAmtFrom` | number | `>= 0`; not greater than `fundsObligatedAmtTo` | `fundsObligatedAmtFrom` | Minimum funds obligated to date in US dollars |
 | `fundsObligatedAmtTo` | number | `>= 0` | `fundsObligatedAmtTo` | Maximum funds obligated to date in US dollars |
-| `fundProgramName` | string | quoted by the client when it has a space | `fundProgramName` | Funding program name, matched as a phrase (e.g. "Ecosystem Studies") |
+| `fundProgramName` | string | quoted by the client when it has a space | `fundProgramName` | Funding program name, matched as a phrase (e.g. "Ecosystem Studies"). Award types such as CAREER, REU or SBIR are spread over many programs, so find them with keyword (e.g. CAREER AND "machine learning") instead |
 | `transType` | string | | `transType` | Award instrument: "Standard Grant", "Continuing Grant", "Cooperative Agreement", "Fellowship Award", ... |
 | `perfLocation` | string | quoted by the client when it has a space | `perfLocation` | Performing organization name, matched as a phrase |
 | `perfStateCode` | string | | `perfStateCode` | Performance location two-letter state code |
@@ -131,15 +134,29 @@ The result is the search envelope shared by all search tools:[^tool-schema] [^sh
 | `nextOffset` | integer, optional | Present when `hasMore`: pass it as `offset` |
 | `capped` | boolean | True when the match count hit the API cap of 10000; narrow the search to see the rest |
 | `pageSummary` | object | `totalEstimatedAmt`, `byInstitution` and `byProgram`, over this page only |
+| `hint` | string, optional | One-line paging guidance for this result (the same text as `content[1]`) |
 
-The MCP result carries the envelope as `structuredContent`, a JSON text copy in `content[0]` and a one-line paging
-hint in `content[1]`.[^server] See [Search results](../reference/search-results.md) for the details and
+The MCP result carries the envelope as `structuredContent`, a JSON text copy in `content[0]` and the one-line paging
+hint again in `content[1]`. The hint is also the envelope's `hint` field, because some clients, Claude Code among
+them, pass only the structured content or the first block to the model.[^server] [^shared-tools] See [Search results](../reference/search-results.md) for the details and
 [Award record](../reference/award-record.md) for the record fields.
 
 ## Behaviour
 
-- **Keyword matching.** Several words match awards that contain any of them. Put a phrase in double quotes to match
-  it exactly.[^server]
+- **Keyword matching.** Words separated by spaces match awards that contain any of them; join words with uppercase
+  `AND` to require all of them. Put one phrase in double quotes to match it exactly. Award types such as CAREER are
+  keywords, not program names.[^server] [^tool-schema]
+- **Keyword syntax.** The API reads everything from the first double quote to the last as one phrase, so two quoted
+  phrases (`"wildfire smoke" "air quality"`) match almost nothing. An unmatched quote or parenthesis fails upstream with
+  a generic `AwardAPI-004` notice. The schema therefore rejects such a keyword before any API call:[^tool-schema]
+  [^schema-tests] [^live-api-tests]
+  - `keyword has an unmatched double quote`
+  - `keyword has an unmatched parenthesis`
+  - `keyword can hold only one quoted phrase (the NSF API reads everything from the first quote to the last as one
+    phrase); quote one phrase and join other words with AND, e.g. "wildfire smoke" AND health`
+
+  One phrase joined to other words with `AND` (`"wildfire smoke" AND health`), and parenthesized groups such as
+  `(wildfire OR drought) AND smoke`, are accepted.[^schema-tests]
 - **Phrase fields.** The client wraps a multi-word `awardeeName`, `perfLocation` or `fundProgramName` in double
   quotes (removing any quotes inside it), because the API matches unquoted multi-word values word by
   word.[^api-client] Give institutions their full official name ("Massachusetts Institute of Technology", not
@@ -147,9 +164,11 @@ hint in `content[1]`.[^server] See [Search results](../reference/search-results.
 - **Fields that are not phrase-quoted.** Quoting is per field on the API. A quoted `pdPIName` or `coPDPI` returns
   nothing, so pass them unquoted. `awardeeCity` matches any word whether quoted or not, so pair a multi-word city with
   `awardeeStateCode`.[^api-behaviour]
-- **Names.** `piFirstName` alone is fuzzy, so pair it with `piLastName`. An unquoted `pdPIName` "First Last" gives the
-  same results as `piFirstName` plus `piLastName`. `coPDPI` with a full name matches that person; a last name alone
-  matches every Co-PI with that surname.[^api-behaviour]
+- **Names.** An unquoted `pdPIName` "First Last" matches whole words of the PI's name, so it finds that person. It is
+  the better choice than `piFirstName` plus `piLastName`: `piFirstName` alone is fuzzy, and `piLastName` is a prefix
+  match (`Roos` also finds Roosevelt), so that pair can return other people whose surname starts with the searched
+  one.[^live-api-tests] `coPDPI` with a full name matches that person; a last name alone matches every Co-PI with that
+  surname.[^api-behaviour]
 - **Verified filters.** `awardeeZipCode`, `awardeeDistrictCode` (for example `AZ07`), `cfdaNumber`, `parentUeiNumber`,
   `id` and both country codes were checked against the live API on 2026-12-04.[^api-behaviour]
 - **Action dates.** `dateStart` and `dateEnd` filter the record's `date` field (the award action date), not its
@@ -221,11 +240,12 @@ change as NSF adds awards.[^wildfire-fixture]
       "Fire Science Innovations": 1,
       "WaLCZ-Water, Land, & Crit Zone": 1
     }
-  }
+  },
+  "hint": "Showing 3 of 981 matching awards (offset 0). More results are available: call again with offset=3."
 }
 ```
 
-The paging hint in `content[1]` for this page:[^server]
+The paging hint, in `hint` and in `content[1]`, for this page:[^shared-tools] [^server]
 
 ```text
 Showing 3 of 981 matching awards (offset 0). More results are available: call again with offset=3.
@@ -257,12 +277,13 @@ Awards with an exact keyword phrase in one congressional district, returning onl
 
 [^tool-handler]: search_nsf_awards handler
 [^tool-schema]: Tool input and output schemas
-[^shared-tools]: Shared tool helpers (record shaping, status mapping, search envelope)
+[^shared-tools]: Shared tool helpers (record shaping, status mapping, search envelope, paging hint)
 [^api-client]: NSF API client
-[^server]: MCP server factory, tool registration and paging hint
+[^server]: MCP server factory, instructions, tool registration and toCallToolResult
 [^search-tests]: search_nsf_awards tests
 [^schema-tests]: Input and output schema tests
 [^wildfire-fixture]: Trimmed live search response for keyword=wildfire
 [^usage-guide]: User guide
 [^readme]: Project README (migration notes)
 [^api-behaviour]: Live API behaviour notes in CLAUDE.md
+[^live-api-tests]: Live NSF API tests (name and keyword matching)

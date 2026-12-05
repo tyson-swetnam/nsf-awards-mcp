@@ -314,6 +314,35 @@ live('NSF Award API (live) via NSFApiClient', () => {
       ).toBe(true);
     });
 
+    // search_by_pi relies on this: piLastName also matches longer surnames
+    // (Roos -> Roosevelt), pdPIName matches whole words of the name
+    it('piLastName is a prefix match; pdPIName matches whole words', async () => {
+      const prefix = await client.searchAwards({ piLastName: 'Roos', rpp: 250 });
+      expect(prefix.awards.some((a) => !words(a.piLastName).includes('roos'))).toBe(true);
+
+      const full = await client.searchAwards({ pdPIName: 'Christopher Roos' });
+      expect(full.awards.length).toBeGreaterThan(0);
+      expect(
+        full.awards.every((a) => {
+          const w = words(a.pdPIName);
+          return w.includes('christopher') && w.includes('roos');
+        })
+      ).toBe(true);
+      const loose = await client.searchAwards({ piFirstName: 'Christopher', piLastName: 'Roos' });
+      expect(loose.totalResults).toBeGreaterThan(full.totalResults);
+
+      const surname = await client.searchAwards({ pdPIName: 'Roos', piLastName: 'Roos', rpp: 250 });
+      expect(surname.totalResults).toBeLessThan(prefix.totalResults);
+      expect(surname.awards.some((a) => words(a.pdPIName).includes('roosevelt'))).toBe(false);
+    });
+
+    it('a keyword with two quoted phrases matches almost nothing', async () => {
+      const one = await client.searchAwards({ keyword: '"wildfire smoke"' });
+      const two = await client.searchAwards({ keyword: '"wildfire smoke" "air quality"' });
+      expect(one.totalResults).toBeGreaterThan(10);
+      expect(two.totalResults).toBeLessThan(one.totalResults / 5);
+    });
+
     it('coPDPI: full name matches the person, a last name every Co-PI with it', async () => {
       const full = await client.searchAwards({ coPDPI: 'Tyson Swetnam' });
       const last = await client.searchAwards({ coPDPI: 'Swetnam' });

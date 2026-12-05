@@ -4,7 +4,7 @@ title: search_by_pi
 description: "Search tool that lists the NSF awards led by a Principal Investigator, optionally merged with the awards where the same person is a Co-PI."
 resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/search-by-pi.ts
 tags: [search, pi, co-pi, awards, tools]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: tool-handler
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/search-by-pi.ts
@@ -33,6 +33,12 @@ sources:
   - id: api-behaviour
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/CLAUDE.md
     title: Live API behaviour notes in CLAUDE.md
+  - id: live-api-tests
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/tests/live/api.live.test.ts
+    title: Live NSF API tests (name parameter matching)
+  - id: live-mcp-tests
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/tests/live/mcp.live.test.ts
+    title: Live MCP server tests
 ---
 
 # search_by_pi
@@ -40,7 +46,7 @@ sources:
 `search_by_pi` lists the NSF awards led by a Principal Investigator. The last name is required. First name,
 institution, state, start and expiration date ranges and status narrow the search.[^tool-handler]
 
-By default it runs one API search on the PI name fields and pages like the other search tools. With
+By default it runs one API search on the PI's name and pages like the other search tools. With
 `includeCoPIs: true` it also finds awards where the person is a Co-PI, current or former. The API cannot page the
 union of a PI search and a Co-PI search, so in that mode the server fetches both result sets in full (at most 250
 matches each), merges them, keeps only awards that name the person, sorts them, and pages the merged list
@@ -60,8 +66,8 @@ Descriptions are the exact strings in the Zod schema.[^tool-schema] The tool als
 
 | Parameter | Type | Required | Default | Constraints | NSF API parameter | Description |
 |---|---|---|---|---|---|---|
-| `lastName` | string | yes | | trimmed; at least 1 character | `piLastName`; with `includeCoPIs`, also part of `coPDPI` | Principal Investigator last name (required) |
-| `firstName` | string | no | none | trimmed; at least 1 character when given | `piFirstName`; with `includeCoPIs`, also part of `coPDPI` | First name. The API matches it loosely, so check pdPIName in the results |
+| `lastName` | string | yes | | trimmed; at least 1 character | alone: `pdPIName` and `piLastName`; with `firstName`: part of `pdPIName`; with `includeCoPIs`, also part of `coPDPI` | Principal Investigator last name (required). Alone, it matches every PI with that surname |
+| `firstName` | string | no | none | trimmed; at least 1 character when given | part of `pdPIName`; with `includeCoPIs`, also part of `coPDPI` | First name; searched together with lastName as the PI's full name |
 | `institution` | string | no | none | quoted by the client when it has a space | `awardeeName` | Awardee institution name, matched as a phrase |
 | `stateCode` | string | no | none | | `awardeeStateCode` | Awardee two-letter state code |
 | `includeCoPIs` | boolean | no | `false` | | none (selects the merged search) | Also include awards where the person is a Co-PI. Merges two searches (up to 250 matches each), so give firstName, institution or a date range for common surnames |
@@ -74,7 +80,7 @@ result set itself). They slice the merged list.[^tool-handler] [^pi-tests] [^api
 ## Output
 
 The same search envelope as the other search tools: `awards`, `totalResults`, `offset`, `limit`, `returned`,
-`hasMore`, `nextOffset` (when `hasMore`), `capped` and `pageSummary`.[^shared-tools] See
+`hasMore`, `nextOffset` (when `hasMore`), `capped`, `pageSummary` and the paging `hint`.[^shared-tools] See
 [Search results](../reference/search-results.md).
 
 With `includeCoPIs`, `totalResults` is the number of awards in the merged list, not an API count, and `hasMore` is
@@ -83,9 +89,20 @@ matches, the merged count stays far below 10,000 and `capped` is false.
 
 ## Default mode: PI search
 
-Without `includeCoPIs`, the handler makes one API request with `piFirstName`, `piLastName`, the filters, `offset` and
-`rpp`.[^tool-handler] On the live API, `piFirstName` on its own is fuzzy, so the results can include other people
-with the same last name and a similar first name. Check `pdPIName` in the results.[^api-behaviour] [^tool-schema]
+Without `includeCoPIs`, the handler makes one API request with the name parameters, the filters, `offset` and
+`rpp`. `piNameParams` picks the name parameters:[^tool-handler]
+
+| Input | NSF API parameters |
+|---|---|
+| `firstName` and `lastName` | `pdPIName="<firstName> <lastName>"`, unquoted |
+| `lastName` alone | `pdPIName=<lastName>` and `piLastName=<lastName>` |
+
+The tool does not send `piFirstName`. On the live API, `pdPIName` matches whole words of the PI's name, so a full
+name finds that person. `piLastName` is a prefix match: `Roos` also finds every PI named Roosevelt. `piFirstName` is
+fuzzy, so `piFirstName` plus `piLastName` can return other people whose surname starts with the searched
+one.[^tool-handler] [^live-api-tests] For a surname alone, `pdPIName` plus `piLastName` keeps only whole-word
+matches that are also surnames, so `Roos` no longer finds the Roosevelts. The live MCP suite checks that every award
+a `Christopher Roos` search returns has both words in `pdPIName`.[^live-api-tests] [^live-mcp-tests]
 
 ## Merged mode: includeCoPIs
 
@@ -93,7 +110,8 @@ With `includeCoPIs: true` the handler works like this:[^tool-handler]
 
 1. It runs two searches in parallel with the same filters (`awardeeName`, `awardeeStateCode`, the date ranges and the
    status flag):
-   - a PI search with `piFirstName` and `piLastName`;
+   - a PI search with the same name parameters as the default mode (`pdPIName`, plus `piLastName` when no first
+     name is given);
    - a Co-PI search with `coPDPI` set to `"firstName lastName"`, or to the last name alone when no first name is
      given.
 2. Each search goes through the client's `searchAllPages`. It fetches a first page of 25. If the API reports more than
@@ -104,14 +122,20 @@ With `includeCoPIs: true` the handler works like this:[^tool-handler]
 5. It returns the slice from `offset` to `offset + limit`.
 
 **Name check.** The Co-PI search is loose on the API: a last name alone matches every Co-PI with that
-surname.[^api-behaviour] So each merged award is checked against the name. The name words (first and last, lower-cased,
-split at spaces, commas, periods and parentheses) must all appear among the words of one person on the award:
-`pdPIName`, a `pi` entry or a `coPDPI` entry.[^tool-handler] Consequences, all covered by tests:[^pi-tests]
+surname.[^api-behaviour] So each merged award is checked against the name. The name words (first and last) must all appear among
+the words of one person on the award: `pdPIName`, a `pi` entry or a `coPDPI` entry. Both sides are split into words
+the same way: the name is normalized to Unicode NFC and lower-cased, a typographic apostrophe (`’` or `‘`) becomes a
+plain `'`, and the text is split at spaces, commas, periods, parentheses, hyphens and dashes.[^tool-handler]
+Consequences, all covered by tests:[^pi-tests]
 
 - Without `firstName`, every award whose PI or Co-PI has that surname is kept, whoever the person is.
 - A former Co-PI still matches; the summary shows the name with ` (Former)`.
 - Whole words must match: a search for "Smith" does not keep a person named "Smithson", and a nickname does not match
   a full first name.
+- Hyphenated surnames match: `Jimenez-Sandoval` (or `Jimenez` or `Sandoval` alone) matches a PI listed as
+  `Saul JIMENEZ-SANDOVAL`, but `Jimenez-Lopez` does not. Before hyphens were split, such a person's own PI awards were
+  dropped from the merged list.
+- `O'Brien` and `O’Brien` match each other.
 
 **The 250 limit.** If either search matches more than 250 awards, the call fails with this error (the number is the
 API's match count):[^api-client]
@@ -138,8 +162,8 @@ A PI search in the default mode:
 { "lastName": "Smith", "firstName": "Ann", "stateCode": "AZ", "status": "active" }
 ```
 
-The handler sends `piFirstName=Ann`, `piLastName=Smith`, `awardeeStateCode=AZ`, `ActiveAwards=true`, `offset=0` and
-`rpp=25` in one request.[^tool-handler]
+The handler sends `pdPIName=Ann Smith`, `awardeeStateCode=AZ`, `ActiveAwards=true`, `offset=0` and `rpp=25` in one
+request.[^tool-handler] With `lastName` alone it would send `pdPIName=Smith` and `piLastName=Smith`.
 
 The same person, including Co-PI awards:
 
@@ -147,8 +171,7 @@ The same person, including Co-PI awards:
 { "lastName": "Smith", "firstName": "Ann", "includeCoPIs": true }
 ```
 
-The handler runs two full searches: one with `piFirstName=Ann` and `piLastName=Smith`, one with
-`coPDPI=Ann Smith`.[^tool-handler] In the offline test for this call, the mocked PI search returns awards 3000001 and
+The handler runs two full searches: one with `pdPIName=Ann Smith`, one with `coPDPI=Ann Smith`.[^tool-handler] In the offline test for this call, the mocked PI search returns awards 3000001 and
 3000002 (both starting 01/01/2020) and 3000009 (no start date). The mocked Co-PI search returns 3000003 (starting
 12/31/2019), where Ann Smith is a Co-PI. The abridged merged result:[^pi-tests]
 
@@ -166,7 +189,8 @@ The handler runs two full searches: one with `piFirstName=Ann` and `piLastName=S
   "returned": 4,
   "hasMore": false,
   "capped": false,
-  "pageSummary": { "...": "..." }
+  "pageSummary": { "...": "..." },
+  "hint": "Showing 4 of 4 matching awards (offset 0)."
 }
 ```
 
@@ -179,3 +203,5 @@ The handler runs two full searches: one with `piFirstName=Ann` and `piLastName=S
 [^usage-guide]: User guide
 [^readme]: Project README
 [^api-behaviour]: Live API behaviour notes in CLAUDE.md
+[^live-api-tests]: Live NSF API tests (name parameter matching)
+[^live-mcp-tests]: Live MCP server tests

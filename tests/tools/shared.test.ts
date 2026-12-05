@@ -11,7 +11,7 @@ import {
   shapeAward,
   statusParams
 } from '../../src/tools/shared.js';
-import { SUMMARY_FIELDS, normalizeAward } from '../../src/utils/normalize.js';
+import { PUBLICATION_FIELDS, SUMMARY_FIELDS, normalizeAward } from '../../src/utils/normalize.js';
 import type { NSFAward, RawNSFAward } from '../../src/types/nsf-api.types.js';
 
 function rawAwards(file: string): RawNSFAward[] {
@@ -100,14 +100,20 @@ describe('shapeAward', () => {
     ]);
   });
 
-  it('full returns every field, including long text and parsed people', () => {
+  it('full returns every field except the outcomes report and publications', () => {
     const a = award('award-1114898.json');
     const full = shapeAward(a, 'full');
 
-    expect(full).toEqual(a);
-    expect(full).not.toBe(a);
+    const { projectOutComesReport, jrnl, publicationResearch, publicationConference, ...rest } = a;
+    expect(typeof projectOutComesReport).toBe('string');
+    expect(jrnl).toBeDefined();
+    expect(publicationResearch).toBeDefined();
+    expect(publicationConference).toBeUndefined();
+    expect(full).toEqual(rest);
+    for (const field of ['projectOutComesReport', ...PUBLICATION_FIELDS]) {
+      expect(full).not.toHaveProperty(field);
+    }
     expect(typeof full.abstractText).toBe('string');
-    expect(typeof full.projectOutComesReport).toBe('string');
     expect(full.coPDPI).toContainEqual({
       name: 'Robert Keane',
       email: 'rkeane@fs.fed.us',
@@ -117,6 +123,11 @@ describe('shapeAward', () => {
 
   it('printFields wins over detail and ignores unknown names and whitespace', () => {
     const a = award('award-1114898.json');
+    expect(shapeAward(a, 'full', 'id,jrnl,projectOutComesReport')).toStrictEqual({
+      id: '1114898',
+      jrnl: a.jrnl,
+      projectOutComesReport: a.projectOutComesReport
+    });
     expect(shapeAward(a, 'full', 'id, title ,bogusField,,estimatedTotalAmt')).toStrictEqual({
       id: '1114898',
       title: a.title,

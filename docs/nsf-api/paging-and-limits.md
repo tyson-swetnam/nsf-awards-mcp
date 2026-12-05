@@ -3,7 +3,7 @@ type: Reference
 title: NSF API paging and limits
 description: "How the NSF Award API pages search results: the 0-based offset, the rpp page size, the totalCount cap of 10,000, the AwardAPI-004 failure past that cap, result ordering, and how the client and tools work within these limits."
 tags: [nsf-api, paging, limits, upstream, live-verified]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: api-behaviour
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/CLAUDE.md
@@ -22,7 +22,7 @@ sources:
     title: search_by_pi handler
   - id: server
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/server.ts
-    title: Server factory, instructions and paging hint
+    title: Server factory and instructions
   - id: live-api-tests
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/tests/live/api.live.test.ts
     title: Live tests of the NSF API client
@@ -105,7 +105,7 @@ The weekly live suite checks the cap:[^live-api-tests]
 - `offset: 9999, rpp: 1` returns one record with `hasMore` false.
 - `offset: 9990, rpp: 25` returns the 10 remaining records, or throws an `AwardAPI-004` error.
 
-When the count is capped, the tools set `capped: true`, and the paging hint shows the total as `10000+` and adds: "The NSF API caps counts and paging at 10,000; narrow the search to reach the rest."[^server]
+When the count is capped, the tools set `capped: true`, and the paging hint (the result's `hint` field, repeated as `content[1]`) shows the total as `10000+` and adds: "The NSF API caps counts and paging at 10,000; narrow the search to reach the rest."[^shared-tools]
 
 ## Ordering
 
@@ -152,7 +152,7 @@ search_nsf_awards { "keyword": "climate", "offset": 9990, "limit": 25 }
 [^tool-schema]: Tool input and output schemas
 [^shared-tools]: Shared tool helpers (search envelope)
 [^pi-tool]: search_by_pi handler
-[^server]: Server factory, instructions and paging hint
+[^server]: Server factory and instructions
 [^live-api-tests]: Live tests of the NSF API client
 [^client-tests]: Unit tests of the NSF API client
 [^fixtures]: Trimmed real API responses used as test fixtures

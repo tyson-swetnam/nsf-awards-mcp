@@ -4,14 +4,14 @@ title: Search results
 description: "The result envelope that every search tool returns: the award page, counts, paging fields, the cap flag, per-page aggregates and the paging hint text."
 resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/shared.ts
 tags: [search, paging, results, output-schema]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: shared-source
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/shared.ts
-    title: Shared tool helpers and buildSearchOutput
+    title: Shared tool helpers, buildSearchOutput and pagingHint
   - id: server-source
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/server.ts
-    title: MCP server factory, toCallToolResult and pagingHint
+    title: MCP server factory and toCallToolResult
   - id: tool-schema
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/types/mcp-tools.types.ts
     title: Tool input and output schemas
@@ -42,7 +42,7 @@ The three search tools, [search_nsf_awards](../tools/search-nsf-awards.md),
 the same envelope. `buildSearchOutput` in `src/tools/shared.ts` builds it, and `SearchOutputSchema` in
 `src/types/mcp-tools.types.ts` declares it as the tools' output schema.[^shared-source] [^tool-schema] The envelope
 holds one page of award records, the total match count, the paging state, a flag for the API's 10,000-match cap, and
-aggregates over the page.
+aggregates over the page, plus a one-line paging hint.
 
 Use this page to read a search result and to page through a long one. The request side of paging (`offset`,
 `limit`, `detail`, `printFields`, `status`) is in [Shared search parameters](../tools/shared-search-parameters.md).
@@ -51,24 +51,26 @@ The fields of each record in `awards` are in [Award record](award-record.md).
 ## Result layout
 
 Every successful tool call returns the data twice: as `structuredContent`, and as compact JSON text
-(`JSON.stringify(data)`) in the first content item. Search results add a second text item with a paging hint, for
-clients that show only text.[^server-source]
+(`JSON.stringify(data)`) in the first content item. Search results carry a paging hint in the envelope's `hint`
+field and repeat it as a second text item, for clients that show only text.[^server-source] [^shared-source] The
+hint is in the envelope too because some clients, Claude Code among them, pass only the structured content or the
+first content block to the model, so a hint only in `content[1]` never reached it.[^server-source]
 
 | Part | Content |
 |---|---|
 | `structuredContent` | The envelope object. The client validates it against `SearchOutputSchema`. |
 | `content[0]` | `{ "type": "text", "text": "<the envelope as JSON>" }` |
-| `content[1]` | `{ "type": "text", "text": "<paging hint>" }` (see [Paging hint](#paging-hint)) |
+| `content[1]` | `{ "type": "text", "text": "<paging hint>" }`, the same text as `hint` (see [Paging hint](#paging-hint)) |
 
-`toCallToolResult` adds the hint only when the data has an `awards` array and a numeric `totalResults`, so the two
-lookup tools never get one.[^server-source] [^server-tests] A failed call has neither `structuredContent` nor a hint;
+`toCallToolResult` adds the second block only when the data has a string `hint`, which only `buildSearchOutput`
+sets, so the two lookup tools never get one.[^server-source] [^server-tests] A failed call has neither `structuredContent` nor a hint;
 see [Errors](errors.md).
 
 ## Schema
 
 | Field | Type | Meaning |
 |---|---|---|
-| `awards` | array of award records | The records on this page, in API order. Summary records by default; full records with `detail: "full"`; a projection with `printFields`. |
+| `awards` | array of award records | The records on this page, in API order. Summary records by default; full records without the outcomes report and publications with `detail: "full"`; a projection with `printFields`. |
 | `totalResults` | integer | Total matching awards. The API caps this at 10000. For `search_by_pi` with `includeCoPIs`, the size of the merged, de-duplicated list, counting only awards that name the person as PI or Co-PI. |
 | `offset` | integer | The `offset` of the request (default 0). |
 | `limit` | integer | The `limit` of the request (default 25). |
@@ -77,8 +79,11 @@ see [Errors](errors.md).
 | `nextOffset` | integer, optional | Present only when `hasMore` is `true`: `offset + returned`. Pass it as `offset` for the next page. |
 | `capped` | boolean | `true` when `totalResults` is 10000 or more, which means the API stopped counting. Narrow the search to reach the rest. |
 | `pageSummary` | object | Aggregates over this page only: `totalEstimatedAmt`, `byInstitution`, `byProgram`. |
+| `hint` | string, optional | One-line paging guidance for this result; see [Paging hint](#paging-hint). Every search result has it. |
 
-Field list from `buildSearchOutput` and `SearchOutputSchema`.[^shared-source] [^tool-schema]
+Field list from `buildSearchOutput` and `SearchOutputSchema`.[^shared-source] [^tool-schema] `buildSearchOutput`
+emits the fields in the order `awards`, `totalResults`, `offset`, `returned`, `hasMore`, `nextOffset` (when present),
+`capped`, `limit`, `pageSummary`, `hint`; `content[0]` keeps that order.[^shared-source]
 
 ### pageSummary
 
@@ -115,7 +120,9 @@ because each side is limited to 250 matches.[^search-by-pi-source] See [search_b
 
 ## Paging hint
 
-`pagingHint` in `src/server.ts` builds `content[1]` from three parts:[^server-source]
+`pagingHint` in `src/tools/shared.ts` builds the hint from three parts. `buildSearchOutput` stores it as `hint`, and
+`toCallToolResult` repeats it as `content[1]`. `src/server.ts` re-exports `pagingHint`.[^shared-source]
+[^server-source]
 
 ```text
 Showing <returned> of <total> matching awards (offset <offset>).
@@ -186,11 +193,11 @@ replaced by placeholders and the Co-PI list shortened; the other two records abb
   ],
   "totalResults": 981,
   "offset": 0,
-  "limit": 3,
   "returned": 3,
   "hasMore": true,
   "nextOffset": 3,
   "capped": false,
+  "limit": 3,
   "pageSummary": {
     "totalEstimatedAmt": 2207849,
     "byInstitution": {
@@ -203,18 +210,19 @@ replaced by placeholders and the Co-PI list shortened; the other two records abb
       "Fire Science Innovations": 1,
       "WaLCZ-Water, Land, & Crit Zone": 1
     }
-  }
+  },
+  "hint": "Showing 3 of 981 matching awards (offset 0). More results are available: call again with offset=3."
 }
 ```
 
-The paging hint for this result:
+The paging hint for this result, in `hint` and in `content[1]`:
 
 ```text
 Showing 3 of 981 matching awards (offset 0). More results are available: call again with offset=3.
 ```
 
-[^shared-source]: Shared tool helpers and buildSearchOutput
-[^server-source]: MCP server factory, toCallToolResult and pagingHint
+[^shared-source]: Shared tool helpers, buildSearchOutput and pagingHint
+[^server-source]: MCP server factory and toCallToolResult
 [^tool-schema]: Tool input and output schemas
 [^api-client]: NSF Award API client
 [^search-by-pi-source]: search_by_pi tool handler

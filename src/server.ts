@@ -13,7 +13,7 @@ import {
   type ToolAnnotations
 } from '@modelcontextprotocol/server';
 import type { z } from 'zod';
-import { nsfApiClient, NSF_RESULT_CAP } from './client/nsf-api-client.js';
+import { nsfApiClient } from './client/nsf-api-client.js';
 import {
   getAwardDetailsTool,
   getProjectOutcomesTool,
@@ -22,6 +22,7 @@ import {
   searchNSFAwardsTool
 } from './tools/index.js';
 import type { ToolDefinition } from './tools/shared.js';
+export { pagingHint } from './tools/shared.js';
 import { PUBLICATION_FIELDS } from './utils/normalize.js';
 import { logger } from './utils/logger.js';
 import { PACKAGE_NAME, VERSION } from './version.js';
@@ -37,38 +38,19 @@ export const SERVER_INFO = {
 export const SERVER_INSTRUCTIONS = `Tools for the public U.S. National Science Foundation (NSF) Award API.
 
 - Searches return at most 25 awards per call, newest start date first. Page with offset (use nextOffset from the result). The API counts and serves at most 10,000 matches; "capped": true means narrow the search.
-- Records are compact summaries by default. Ask for detail "full", use printFields, or call get_award_details for the abstract and other fields. Amounts are numbers in US dollars; dates are mm/dd/yyyy. Inputs accept mm/dd/yyyy or yyyy-mm-dd.
-- Name matching: awardeeName/institutionName, perfLocation and fundProgramName match the whole phrase. pdPIName takes an unquoted full name. A first name alone is fuzzy, so always pair it with a last name. coPDPI with a last name alone matches every Co-PI with that surname.
-- keyword matches awards containing any of the words; put a phrase in double quotes to match it exactly.
+- Records are compact summaries by default. Ask for detail "full" (about 3-5 KB per record, so lower limit), use printFields, or call get_award_details for the abstract and other fields. Amounts are numbers in US dollars; dates are mm/dd/yyyy. Inputs accept mm/dd/yyyy or yyyy-mm-dd.
+- Name matching: awardeeName/institutionName, perfLocation and fundProgramName match the whole phrase; use full official names (not abbreviations such as MIT). pdPIName takes an unquoted full name. A first name alone is fuzzy, so always pair it with a last name. coPDPI with a last name alone matches every Co-PI with that surname.
+- keyword matches awards containing any of the words; join words with uppercase AND to require all of them. Put one phrase in double quotes to match it exactly (only one quoted phrase per search). CAREER and similar award types are keywords, not program names.
 - The order of awards with equal start dates can change between calls, so a page boundary may repeat or skip one.
 - Project Outcomes Reports exist only for completed awards (roughly 2010 on). hasOutcomesReport in a record says whether get_project_outcomes will find one.`;
-
-/** Short text line that tells text-only clients how to page */
-export function pagingHint(data: {
-  returned: number;
-  totalResults: number;
-  offset: number;
-  hasMore: boolean;
-  nextOffset?: number;
-  capped: boolean;
-}): string {
-  const total = data.capped ? `${NSF_RESULT_CAP}+` : String(data.totalResults);
-  return (
-    `Showing ${data.returned} of ${total} matching awards (offset ${data.offset}).` +
-    (data.hasMore && data.nextOffset !== undefined
-      ? ` More results are available: call again with offset=${data.nextOffset}.`
-      : '') +
-    (data.capped
-      ? ' The NSF API caps counts and paging at 10,000; narrow the search to reach the rest.'
-      : '')
-  );
-}
 
 /** Wrap a tool's data as an MCP result: structured content plus a text copy */
 export function toCallToolResult(data: Record<string, unknown>): CallToolResult {
   const content: CallToolResult['content'] = [{ type: 'text', text: JSON.stringify(data) }];
-  if (Array.isArray(data.awards) && typeof data.totalResults === 'number') {
-    content.push({ type: 'text', text: pagingHint(data as Parameters<typeof pagingHint>[0]) });
+  // Search results carry their paging hint in the data too, because some
+  // clients (Claude Code among them) forward only the first content block
+  if (typeof data.hint === 'string') {
+    content.push({ type: 'text', text: data.hint });
   }
   return { content, structuredContent: data };
 }

@@ -73,8 +73,20 @@ describe('htmlToText', () => {
     expect(htmlToText('&#128293;')).toBe('\u{1F525}');
   });
 
-  it('leaves unknown named entities alone', () => {
-    expect(htmlToText('&copy; &bogus; AT&T')).toBe('&copy; &bogus; AT&T');
+  it('decodes every HTML5 named entity and leaves unknown ones alone', () => {
+    expect(htmlToText('&copy; &bogus; AT&T')).toBe('\u00a9 &bogus; AT&T');
+    // Typographic punctuation common in real reports, and case-sensitive names
+    expect(htmlToText('It&rsquo;s &ldquo;done&rdquo; &mdash; &Delta;&delta; &hellip;')).toBe(
+      'It\u2019s \u201cdone\u201d \u2014 \u0394\u03b4 \u2026'
+    );
+  });
+
+  it('drops soft hyphens and turns non-breaking spaces into spaces', () => {
+    expect(htmlToText('UNM&shy;-CSI a&nbsp;b c\u00a0d e\u00adf')).toBe('UNM-CSI a b c d ef');
+  });
+
+  it('decodes an entity only once', () => {
+    expect(htmlToText('&amp;rsquo; &amp;amp;')).toBe('&rsquo; &amp;');
   });
 
   it('does not decode entities into tags that are then stripped', () => {
@@ -85,8 +97,9 @@ describe('htmlToText', () => {
   // Regression: String.fromCodePoint throws RangeError above 0x10FFFF, so one
   // malformed entity once crashed the whole conversion (and
   // getProjectOutcomes with it).
-  it('leaves out-of-range numeric entities alone instead of throwing', () => {
-    expect(htmlToText('a &#99999999; b &#x110000; c')).toBe('a &#99999999; b &#x110000; c');
+  it('replaces out-of-range numeric entities instead of throwing', () => {
+    // As browsers do: U+FFFD REPLACEMENT CHARACTER
+    expect(htmlToText('a &#99999999; b &#x110000; c')).toBe('a \ufffd b \ufffd c');
   });
 
   it('collapses whitespace around line breaks', () => {

@@ -47,13 +47,13 @@ const output = {
     .optional()
     .default('summary')
     .describe(
-      'summary (default): compact records (id, title, PI, institution, dates, amounts, program, status). full: complete records including abstract, publications and outcome report'
+      'summary (default): compact records (id, title, PI, institution, dates, amounts, program, status). full: complete records with the abstract, about 3-5 KB each, so lower limit; publications and the outcomes report are left out (name them in printFields, or use get_award_details / get_project_outcomes)'
     ),
   printFields: z
     .string()
     .optional()
     .describe(
-      'Comma-separated fields to return instead of the detail preset, e.g. "id,title,abstractText,estimatedTotalAmt" (any field of the full record)'
+      'Comma-separated fields to return instead of the detail preset, e.g. "id,title,abstractText,estimatedTotalAmt" (any field of the full record, including jrnl and projectOutComesReport)'
     )
 };
 
@@ -119,6 +119,37 @@ function checkRanges(input: Record<string, unknown>, ctx: z.RefinementCtx): void
   }
 }
 
+/**
+ * Catch keyword syntax the API mishandles. An unmatched quote or parenthesis
+ * fails upstream with a generic AwardAPI-004 notice, and the API reads
+ * everything from the first quote to the last as one phrase, so two quoted
+ * phrases silently match almost nothing.
+ */
+function checkKeyword(keyword: string, ctx: z.RefinementCtx): void {
+  const quotes = keyword.split('"').length - 1;
+  if (quotes % 2 === 1) {
+    ctx.addIssue({ code: 'custom', message: 'keyword has an unmatched double quote' });
+    return;
+  }
+  let depth = 0;
+  for (const char of keyword) {
+    depth += char === '(' ? 1 : char === ')' ? -1 : 0;
+    if (depth < 0) {
+      break;
+    }
+  }
+  if (depth !== 0) {
+    ctx.addIssue({ code: 'custom', message: 'keyword has an unmatched parenthesis' });
+  }
+  if (quotes > 2) {
+    ctx.addIssue({
+      code: 'custom',
+      message:
+        'keyword can hold only one quoted phrase (the NSF API reads everything from the first quote to the last as one phrase); quote one phrase and join other words with AND, e.g. "wildfire smoke" AND health'
+    });
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Input schemas
 // ---------------------------------------------------------------------------
@@ -127,9 +158,10 @@ export const SearchNSFAwardsSchema = z
   .object({
     keyword: z
       .string()
+      .superRefine(checkKeyword)
       .optional()
       .describe(
-        'Free-text search across award fields (title, abstract, ...). Several words match awards containing any of them; put a phrase in double quotes to match it exactly'
+        'Free-text search across award fields (title, abstract, ...). Words separated by spaces match awards containing ANY of them; join them with uppercase AND to require all (e.g. CAREER AND "machine learning"). Put one phrase in double quotes to match it exactly; the API cannot take more than one quoted phrase'
       ),
 
     // Identifiers
@@ -189,7 +221,9 @@ export const SearchNSFAwardsSchema = z
     fundProgramName: z
       .string()
       .optional()
-      .describe('Funding program name, matched as a phrase (e.g. "Ecosystem Studies")'),
+      .describe(
+        'Funding program name, matched as a phrase (e.g. "Ecosystem Studies"). Award types such as CAREER, REU or SBIR are spread over many programs, so find them with keyword (e.g. CAREER AND "machine learning") instead'
+      ),
     transType: z
       .string()
       .optional()
@@ -238,13 +272,19 @@ export const SearchByInstitutionSchema = z
 
 export const SearchByPISchema = z
   .object({
-    lastName: z.string().trim().min(1).describe('Principal Investigator last name (required)'),
+    lastName: z
+      .string()
+      .trim()
+      .min(1)
+      .describe(
+        'Principal Investigator last name (required). Alone, it matches every PI with that surname'
+      ),
     firstName: z
       .string()
       .trim()
       .min(1)
       .optional()
-      .describe('First name. The API matches it loosely, so check pdPIName in the results'),
+      .describe("First name; searched together with lastName as the PI's full name"),
     institution: z.string().optional().describe('Awardee institution name, matched as a phrase'),
     stateCode: z.string().optional().describe('Awardee two-letter state code'),
     ...startDates,
@@ -352,7 +392,8 @@ export const SearchOutputSchema = z.object({
     .describe(
       'True when the match count hit the API cap of 10000; narrow the search to see the rest'
     ),
-  pageSummary: PageSummarySchema
+  pageSummary: PageSummarySchema,
+  hint: z.string().optional().describe('One-line paging guidance for this result')
 });
 
 export const AwardDetailsOutputSchema = z.object({

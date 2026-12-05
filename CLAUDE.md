@@ -55,8 +55,11 @@ Request flow: `src/index.ts` (transport) → `src/server.ts` (`createServer` fac
   - Handlers return data or throw (`NotFoundError` in `tools/shared.ts`). `ctx.signal` carries
     client cancellation down to axios.
   - Search tools share `buildSearchOutput`, which produces
-    `{awards, totalResults, offset, limit, returned, hasMore, nextOffset?, capped, pageSummary}`.
-    Records are summaries by default (`detail: 'full'` or `printFields` override that).
+    `{awards, totalResults, offset, limit, returned, hasMore, nextOffset?, capped, pageSummary, hint}`.
+    Records are summaries by default (`detail: 'full'` or `printFields` override that). Full
+    search records leave out the outcomes report and publications, which `printFields` can still
+    name. The paging hint is in the data as `hint` and repeated as a second text block, because
+    some clients forward only one block.
   - To add a tool: put its schemas in `src/types/mcp-tools.types.ts`, write `src/tools/<tool>.ts`,
     export it from `tools/index.ts` and register it in `createServer`.
 - **Tool inputs are not API params.** Handlers map the friendlier names:
@@ -166,8 +169,15 @@ https://tyson-swetnam.github.io/nsf-awards-mcp/. Keep it OKF-conformant:
   `pdPIName`/`coPDPI` return nothing, quoted `piLastName` matches more, and `awardeeCity` matches
   any word either way.
 - **Name matching.** `coPDPI` with a full name ("First Last") matches that person; a last name alone
-  matches every Co-PI with the surname. `piFirstName` on its own is fuzzy. Unquoted `pdPIName`
-  "First Last" equals `piFirstName` + `piLastName`.
+  matches every Co-PI with the surname. `piFirstName` on its own is fuzzy, and `piLastName` is a
+  prefix match ("Roos" also finds Roosevelt). Unquoted `pdPIName` matches whole words, so "First
+  Last" finds that person (Christopher Roos: `pdPIName` 4, `piFirstName` + `piLastName` 6;
+  verified 2026-12-05). `search_by_pi` therefore sends `pdPIName`, plus `piLastName` for a surname
+  alone.
+- **Keyword syntax.** Space-separated words match any of them; uppercase `AND` requires all. The API
+  reads everything from the first `"` to the last as one phrase, so two quoted phrases match almost
+  nothing, and an unmatched quote or parenthesis fails with FATAL `AwardAPI-004`. The keyword
+  schema rejects all three.
 - **Status.** `ActiveAwards=true` and `ExpiredAwards=true` filter by status, and the two counts sum
   to the unfiltered count.
 - **Paging.**
@@ -177,7 +187,9 @@ https://tyson-swetnam.github.io/nsf-awards-mcp/. Keep it OKF-conformant:
   - A request with `offset + rpp > 10000` returns HTTP 200 with no records and a
     `notificationType: "FATAL"` notice (AwardAPI-004). The client shortens such pages to end at
     record 10000, and treats FATAL notices like ERROR ones.
-- **Missing records.** A missing award id returns HTTP 200 with `award: []`, not a 404.
+- **Missing records.** A missing award id returns HTTP 200 with `award: []`, not a 404. The client
+  therefore treats a 404, or any body without a `response` object, as an error rather than "not
+  found".
 - **Record values.**
   - Every value is a string: amounts (`"1498027"`), `activeAwd`/`histAwd` (`"true"`) and
     `publicAccessMandate` (`"1"`). Absent values are often `""`.

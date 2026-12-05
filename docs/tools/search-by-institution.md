@@ -4,7 +4,7 @@ title: search_by_institution
 description: "Search tool that lists the NSF awards made to one institution, matched as a phrase on the awardee name, with optional location, date, amount and status filters."
 resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/search-by-institution.ts
 tags: [search, institution, awards, tools]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: tool-handler
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/search-by-institution.ts
@@ -14,7 +14,7 @@ sources:
     title: Tool input and output schemas
   - id: shared-tools
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/shared.ts
-    title: Shared tool helpers (record shaping, status mapping, search envelope)
+    title: Shared tool helpers (record shaping, status mapping, search envelope, paging hint)
   - id: api-client
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/client/nsf-api-client.ts
     title: NSF API client
@@ -72,8 +72,8 @@ Unknown argument names are stripped by the schema, not passed on.[^schema-tests]
 ## Output
 
 The same search envelope as the other search tools: `awards`, `totalResults`, `offset`, `limit`, `returned`,
-`hasMore`, `nextOffset` (when `hasMore`), `capped` and `pageSummary`.[^shared-tools] The MCP result adds a JSON text
-copy and a paging hint line. See [Search results](../reference/search-results.md) for the envelope and
+`hasMore`, `nextOffset` (when `hasMore`), `capped`, `pageSummary` and the paging `hint`.[^shared-tools] The MCP
+result adds a JSON text copy and repeats the hint as a second text block. See [Search results](../reference/search-results.md) for the envelope and
 [Award record](../reference/award-record.md) for the record fields.
 
 ## Behaviour
@@ -157,7 +157,8 @@ call returns many more.[^institution-tests]
       "DYN COUPLED NATURAL-HUMAN": 1,
       "POP & COMMUNITY ECOL PROG, Geography and Spatial Sciences, CENTRAL & EASTERN EUROPE PROGR": 1
     }
-  }
+  },
+  "hint": "Showing 2 of 2 matching awards (offset 0)."
 }
 ```
 
@@ -166,7 +167,7 @@ records, because it is computed before the records are shaped.[^shared-tools]
 
 [^tool-handler]: search_by_institution handler
 [^tool-schema]: Tool input and output schemas
-[^shared-tools]: Shared tool helpers (record shaping, status mapping, search envelope)
+[^shared-tools]: Shared tool helpers (record shaping, status mapping, search envelope, paging hint)
 [^api-client]: NSF API client
 [^institution-tests]: search_by_institution tests
 [^schema-tests]: Input and output schema tests
