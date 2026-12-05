@@ -163,7 +163,7 @@ deploy_service() {
         "--concurrency" "100"
         "--timeout" "300"
         "--service-account" "nsf-awards-mcp@${PROJECT_ID}.iam.gserviceaccount.com"
-        "--set-env-vars" "NODE_ENV=production,LOG_LEVEL=info"
+        "--set-env-vars" "NODE_ENV=production,LOG_LEVEL=info,MCP_TRANSPORT=http"
         "--port" "3000"
     )
 

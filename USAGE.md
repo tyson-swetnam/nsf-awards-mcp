@@ -154,7 +154,7 @@ Plus the [shared search parameters](#shared-search-parameters). `pageSummary.byP
 
 Plus the [shared search parameters](#shared-search-parameters).
 
-With `includeCoPIs`, the server runs a PI search and a Co-PI search in parallel, keeps awards that name the person, sorts them newest first and pages the merged list itself. `totalResults` is then the merged count. Each side may match at most 250 awards; a broader search returns an error asking you to narrow it (add `firstName`, `institution`, `stateCode` or a date range). Merged results are cached for `NSF_API_CACHE_TTL_MS` (5 minutes by default), so paging through them doesn't refetch.
+With `includeCoPIs`, the server runs a PI search and a Co-PI search in parallel, keeps awards that name the person, sorts them newest first and pages the merged list itself. `totalResults` is then the merged count. Each side may match at most 250 awards; a broader search returns an error asking you to narrow it (add `firstName`, `institution`, `stateCode` or a date range). Both full result sets are cached for `NSF_API_CACHE_TTL_MS` (5 minutes by default), so paging through the merged list doesn't refetch.
 
 ### `get_award_details`
 

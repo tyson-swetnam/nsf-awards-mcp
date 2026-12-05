@@ -40,9 +40,10 @@ The project is an ES module package (`"type": "module"`) compiled by `tsc` with 
 | `npm run test:watch`    | Jest in watch mode                                                             |
 | `npm run test:live`     | Build, then run the live tests against the real NSF API (`NSF_LIVE=1`)         |
 | `npm run validate:live` | Fast live smoke run of the built server (`scripts/validate-live.mjs`)          |
-| `npm run lint`          | `eslint src/**/*.ts`                                                           |
-| `npm run type-check`    | `tsc --noEmit`                                                                 |
-| `npm run format`        | `prettier --write "src/**/*.ts"`                                               |
+| `npm run lint`          | ESLint over `src/` and `tests/`                                                |
+| `npm run type-check`    | `tsc` for `src/` (`tsconfig.json`) and `tests/` (`tsconfig.test.json`)         |
+| `npm run format`        | Prettier `--write` over `src/` and `tests/`                                    |
+| `npm run format:check`  | Prettier `--check` over `src/` and `tests/`, as CI runs it                     |
 
 ## Project layout
 
@@ -78,7 +79,7 @@ tests/
   live/                    live API tests (only run by npm run test:live)
   fixtures/                real, trimmed NSF API responses
   support/                 Jest stand-ins (version.ts)
-  setup.ts                 mocks the logger globally
+  setup.ts                 mocks the logger; points the client at a closed port unless NSF_LIVE=1
 scripts/
   validate-live.mjs        live smoke run of the built server
   probe-nsf-api.sh         raw API probes behind the documented API behaviour
@@ -89,14 +90,14 @@ deployment/                Cloud Run, AWS, nginx and systemd examples
 
 **One server factory, two transports.** `createServer()` in `server.ts` builds a complete `McpServer` and has no process or transport concerns. `index.ts` hands the factory to `serveStdio` from `@modelcontextprotocol/server/stdio`; `http.ts` hands it to `createMcpHandler` and serves it through `toNodeHandler` from `@modelcontextprotocol/node`. The SDK (2.4) picks the protocol era per connection: 2026-07-28 clients negotiate with `server/discover`, 2025-11-25 clients with `initialize`, and both get identical tools.
 
-**Tools are plain definitions.** Each tool module exports a `ToolDefinition` (`name`, `title`, `description`, `inputSchema`, `outputSchema`, `handler`). `server.ts` registers them with read-only annotations. The SDK validates arguments against the Zod input schema and applies defaults before the handler runs, so handlers receive complete, typed input. A handler returns data matching its output schema or throws; `toCallToolResult()` turns data into `{ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }, pagingHint?] }`, and a thrown error into `{ isError: true, content: [{ type: 'text', text: message }] }`. The paging hint is added only for search envelopes.
+**Tools are plain definitions.** Each tool module exports a `ToolDefinition` (`name`, `title`, `description`, `inputSchema`, `outputSchema`, `handler`). `server.ts` registers them with read-only annotations. The SDK validates arguments against the Zod input schema and applies defaults before the handler runs, so handlers receive complete, typed input. A handler returns data matching its output schema or throws; `toCallToolResult()` turns data into `{ structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }, pagingHint?] }`, and the registration wrapper in `server.ts` turns a thrown error into `{ isError: true, content: [{ type: 'text', text: message }] }`. The paging hint is added only for search envelopes.
 
 **The client owns the API's quirks** so tools see clean records:
 
 - dates normalized to `mm/dd/yyyy` (an invalid date throws instead of silently dropping the filter)
-- `rpp` clamped to 1-25; empty parameters dropped
+- `rpp` clamped to 1-25 for tool pages (`searchAllPages` asks for larger pages) and never past record 10000; empty parameters dropped
 - multi-word `awardeeName`, `perfLocation` and `fundProgramName` wrapped in quotes (the API otherwise matches any word)
-- HTTP-200 `serviceNotification` errors (`AwardAPI-002`) thrown as errors
+- HTTP-200 `serviceNotification` errors (`AwardAPI-002`, and `FATAL` notices such as `AwardAPI-004`) thrown as errors
 - a 404 or an empty `award` list for a single award mapped to `null` (tools turn that into `NotFoundError`)
 - records passed through `normalizeAward()` (numbers, booleans, parsed people, `piMiddleInitial`, `hasOutcomesReport`)
 - retries via `axios-retry` for network errors, timeouts, 5xx and 429, never for cancellations; tool calls pass the request's `AbortSignal`
@@ -117,7 +118,7 @@ npx jest -t "includeCoPIs"                 # tests whose name matches
 npm test -- --coverage                     # coverage report in coverage/
 ```
 
-Jest runs through `ts-jest` as CommonJS (`jest.config.cjs`). `src/version.ts` uses `import.meta`, so a `moduleNameMapper` swaps in `tests/support/version.ts`, which reads the same `package.json`. `tests/setup.ts` mocks the logger.
+Jest runs through `ts-jest` as CommonJS (`jest.config.cjs`). `src/version.ts` uses `import.meta`, so a `moduleNameMapper` swaps in `tests/support/version.ts`, which reads the same `package.json`. `tests/setup.ts` mocks the logger and, unless `NSF_LIVE=1`, points the client at a closed local port with no retries, so a request a test forgot to mock fails fast instead of reaching the real API.
 
 Conventions:
 
@@ -142,7 +143,7 @@ Conventions:
 
 ```bash
 npm run test:live       # builds, then runs the live tests against the real NSF API (NSF_LIVE=1)
-npm run validate:live   # after npm run build: quick end-to-end smoke run over stdio
+npm run validate:live   # builds, then a quick end-to-end smoke run over stdio
 ```
 
 Live tests need network access and are skipped by `npm test`. The weekly workflow `.github/workflows/live-api.yml` runs them in CI to catch upstream API changes. Known-good fixtures: award 2632685 (full field set), 1114898 (has a Project Outcomes Report), 9307607 (no report).
@@ -157,7 +158,7 @@ CI (`.github/workflows/ci.yml`, Node 22) runs, in order:
 npm ci
 npm run type-check
 npm run lint
-npx prettier --check "src/**/*.ts"
+npm run format:check
 npm test
 npm run build
 ```

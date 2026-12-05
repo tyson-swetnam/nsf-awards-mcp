@@ -418,6 +418,10 @@ Resources:
               Value: production
             - Name: LOG_LEVEL
               Value: info
+            # Serve Streamable HTTP on /mcp and /health (the image defaults to
+            # stdio). The image already sets HOST=0.0.0.0 and PORT=3000.
+            - Name: MCP_TRANSPORT
+              Value: http
           LogConfiguration:
             LogDriver: awslogs
             Options:
