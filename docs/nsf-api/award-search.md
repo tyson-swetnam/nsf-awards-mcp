@@ -4,7 +4,7 @@ title: GET /awards.json
 description: The NSF Award API search endpoint, which returns one page of award records that match a set of query parameters, with a total match count.
 resource: https://www.research.gov/awardapi-service/v1/awards.json
 tags: [nsf-api, search, endpoint, upstream]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: nsf-api-docs
     resource: https://www.research.gov/common/webapi/awardapisearch-v1.htm
@@ -93,7 +93,7 @@ The client's `searchAwards` returns `{ awards, totalResults, hasMore }`:[^api-cl
 |---|---|
 | [search_nsf_awards](../tools/search-nsf-awards.md) | One page per tool call. Tool inputs map to API parameters in `toSearchParams`.[^search-tool] |
 | [search_by_institution](../tools/search-by-institution.md) | One page per call, with `institutionName` sent as `awardeeName`. |
-| [search_by_pi](../tools/search-by-pi.md) | One page per call with `piFirstName` and `piLastName`. With `includeCoPIs`, it makes two full searches through `searchAllPages`: one by PI name and one by `coPDPI`. It then merges, filters and pages them locally.[^pi-tool] |
+| [search_by_pi](../tools/search-by-pi.md) | One page per call with `pdPIName` (`"<first> <last>"`, or the last name alone together with `piLastName`). With `includeCoPIs`, it makes two full searches through `searchAllPages`: one by PI name and one by `coPDPI`. It then merges, filters and pages them locally.[^pi-tool] |
 
 `searchAllPages` fetches a first page of 25 records to learn the total. It refuses searches with more than 250 matches. Otherwise it fetches the remainder in one large page, and caches that full result set for 5 minutes (`search_by_pi` merges two of them, the PI side and the Co-PI side). The API serves pages larger than 25 when asked (`rpp=250` returned 250 records, verified 2026-12-04), so the remainder usually takes one request.[^api-behaviour] See [Paging and limits](paging-and-limits.md#fetching-a-whole-search) and [NSF API client](../architecture/nsf-api-client.md).
 
@@ -103,12 +103,13 @@ The client's `searchAwards` returns `{ awards, totalResults, hasMore }`:[^api-cl
 |---|---|
 | `serviceNotification` of type `ERROR` (for example `AwardAPI-002` for an unknown parameter) or `FATAL` (for example `AwardAPI-004` past record 10,000) | Throws `<code>: <message>`. Several notices are joined with `; `. See [Response format](response-format.md#service-notifications). |
 | Network error, timeout (`ECONNABORTED`), HTTP 429 or any 5xx | Retries with exponential backoff (1 s, then 2 s), up to `NSF_API_MAX_RETRIES` times (default 2). Each attempt has a timeout of `NSF_API_TIMEOUT_MS` (default 15000 ms). |
-| Other HTTP error statuses (for example 400) | No retry. Throws `NSF API search failed (HTTP <status>)`.[^client-tests] |
+| Other HTTP error statuses (for example 400 or 404) | No retry. Throws `NSF API search failed (HTTP <status>)`.[^client-tests] |
 | Retries exhausted | Throws `NSF API search failed (HTTP <status>)`, `NSF API search failed (timed out)` or `NSF API search failed (<network error message>)`. |
 | Client cancels the tool call | Not retried. Throws `NSF API search was cancelled`. |
 | Body that is neither JSON nor XML, or empty | Throws `Failed to parse NSF API response`. |
+| Body without a `response` object (an HTML error page, `{}`, a proxy's JSON error) | Not retried. Throws `Unexpected NSF API response (no "response" object, content-type <type>)` instead of reporting no results.[^client-tests] |
 
-The retry and timeout settings come from the client constructor. The messages come from `toError`, `assertNoServiceError` and `parseResponse`.[^api-client] The tools turn every thrown error into an `isError` tool result. See [Errors](../reference/errors.md) and [Configuration](../reference/configuration.md).
+The retry and timeout settings come from the client constructor. The messages come from `toError`, `assertNoServiceError`, `assertNSFResponse` and `parseResponse`.[^api-client] The tools turn every thrown error into an `isError` tool result. See [Errors](../reference/errors.md) and [Configuration](../reference/configuration.md).
 
 ## Live verification
 

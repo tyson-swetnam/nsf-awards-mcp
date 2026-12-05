@@ -4,7 +4,7 @@ title: MCP protocol
 description: "The MCP protocol revisions the server speaks, its server info and instructions, the tools and resource templates it registers, and the annotations and result format of every tool."
 resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/server.ts
 tags: [mcp, protocol, annotations, instructions]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: server-source
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/server.ts
@@ -92,9 +92,9 @@ before it calls a tool. The text, verbatim:[^server-source]
 Tools for the public U.S. National Science Foundation (NSF) Award API.
 
 - Searches return at most 25 awards per call, newest start date first. Page with offset (use nextOffset from the result). The API counts and serves at most 10,000 matches; "capped": true means narrow the search.
-- Records are compact summaries by default. Ask for detail "full", use printFields, or call get_award_details for the abstract and other fields. Amounts are numbers in US dollars; dates are mm/dd/yyyy. Inputs accept mm/dd/yyyy or yyyy-mm-dd.
-- Name matching: awardeeName/institutionName, perfLocation and fundProgramName match the whole phrase. pdPIName takes an unquoted full name. A first name alone is fuzzy, so always pair it with a last name. coPDPI with a last name alone matches every Co-PI with that surname.
-- keyword matches awards containing any of the words; put a phrase in double quotes to match it exactly.
+- Records are compact summaries by default. Ask for detail "full" (about 3-5 KB per record, so lower limit), use printFields, or call get_award_details for the abstract and other fields. Amounts are numbers in US dollars; dates are mm/dd/yyyy. Inputs accept mm/dd/yyyy or yyyy-mm-dd.
+- Name matching: awardeeName/institutionName, perfLocation and fundProgramName match the whole phrase; use full official names (not abbreviations such as MIT). pdPIName takes an unquoted full name. A first name alone is fuzzy, so always pair it with a last name. coPDPI with a last name alone matches every Co-PI with that surname.
+- keyword matches awards containing any of the words; join words with uppercase AND to require all of them. Put one phrase in double quotes to match it exactly (only one quoted phrase per search). CAREER and similar award types are keywords, not program names.
 - The order of awards with equal start dates can change between calls, so a page boundary may repeat or skip one.
 - Project Outcomes Reports exist only for completed awards (roughly 2010 on). hasOutcomesReport in a record says whether get_project_outcomes will find one.
 ```
@@ -153,7 +153,9 @@ The SDK validates the arguments against the input schema and applies the default
 handlers never re-parse their input.[^shared-source] [^development-guide] The handler returns data or throws:
 
 - **Success.** `toCallToolResult` returns the data as `structuredContent` and as JSON text in `content[0]`. Search
-  results add a paging hint in `content[1]`. The SDK validates `structuredContent` against the output schema.
+  results carry a paging hint in their `hint` field, and `toCallToolResult` repeats any string `hint` as
+  `content[1]`. The hint is in the data because some clients, Claude Code among them, forward only the structured
+  content or the first block to the model. The SDK validates `structuredContent` against the output schema.
   [^server-source] See [Search results](search-results.md) and [Award record](award-record.md).
 - **Failure.** A thrown error becomes `{ content: [{ type: "text", text: <message> }], isError: true }`. Invalid
   arguments and output that fails its schema are also `isError` results. See [Errors](errors.md).

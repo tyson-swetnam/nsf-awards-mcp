@@ -3,7 +3,7 @@ type: Reference
 title: Errors
 description: "How tool calls, resource reads and HTTP requests fail, with the exact error messages the server and its NSF API client produce and which failures are retried."
 tags: [errors, troubleshooting, retries, validation]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: server-source
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/server.ts
@@ -101,6 +101,13 @@ The server's own validation messages are:[^tool-schema]
 | Date range reversed | The pairs `startDateFrom`/`startDateTo`, `expDateFrom`/`expDateTo`, `dateStart`/`dateEnd` | `<fromKey> (<from>) is after <toKey> (<to>)`, with both dates shown as `mm/dd/yyyy`; reported on the `<toKey>` path |
 | Amount range reversed | The pairs `estimatedTotalAmtFrom`/`estimatedTotalAmtTo`, `fundsObligatedAmtFrom`/`fundsObligatedAmtTo` | `<fromKey> (<from>) is greater than <toKey> (<to>)`; reported on the `<toKey>` path |
 | Award ID not numeric | `awardId` of `get_award_details` and `get_project_outcomes` (1 to 10 digits after trimming) | `Award IDs are numeric (e.g. 2632685)` |
+| Odd number of double quotes | `keyword` of `search_nsf_awards` | `keyword has an unmatched double quote` |
+| Unbalanced parentheses | `keyword` of `search_nsf_awards` | `keyword has an unmatched parenthesis` |
+| More than one quoted phrase | `keyword` of `search_nsf_awards` | `keyword can hold only one quoted phrase (the NSF API reads everything from the first quote to the last as one phrase); quote one phrase and join other words with AND, e.g. "wildfire smoke" AND health` |
+
+The keyword checks catch syntax the API mishandles: an unmatched quote or parenthesis fails upstream with a generic
+`AwardAPI-004` notice, and two quoted phrases are read as one phrase from the first quote to the last, so they
+silently match almost nothing.[^tool-schema]
 
 Other checks use the schema library's standard messages, which name the argument: `limit` outside 1 to 25, `offset`
 outside 0 to 9999 or not an integer, a negative amount, a `status` or `detail` value outside its enum, a missing
@@ -118,8 +125,9 @@ The lookup tools throw `NotFoundError` (defined in `src/tools/shared.ts`) when t
 | [get_project_outcomes](../tools/get-project-outcomes.md) | `No Project Outcomes Report for award <awardId>: the award does not exist, is still active, or predates outcome reports` |
 
 Sources: the two tool handlers.[^award-details-tool] [^outcomes-tool] The API reports a missing award as HTTP 200
-with an empty `award` list, not a 404; the client treats both the empty list and an HTTP 404 as "not found".
-[^api-behaviour] [^api-client]
+with an empty `award` list, not a 404, and only that empty list counts as "not found".[^api-behaviour] An HTTP 404
+means the API has moved or broken, so the client reports it as an
+[NSF API client error](#nsf-api-client-errors) (`NSF API award lookup failed (HTTP 404)`), without a retry.[^api-client]
 
 ### NSF API client errors
 
@@ -131,12 +139,13 @@ tool result then carries unchanged.[^api-client] The `<operation>` is `search` f
 | Cause | Message |
 |---|---|
 | The API rejected the request with an HTTP 200 `serviceNotification` of type `ERROR` or `FATAL` | `<notificationCode>: <notificationMessage>`; several notices are joined with `; ` |
-| HTTP error status, after retries (only 429 and 5xx are retried) | `NSF API <operation> failed (HTTP <status>)` |
+| HTTP error status, after retries (only 429 and 5xx are retried; a 404 is an error too, never "not found") | `NSF API <operation> failed (HTTP <status>)` |
 | Timeout, after retries (each attempt gets the full `NSF_API_TIMEOUT_MS`; see [Retries](#retries)) | `NSF API <operation> failed (timed out)` |
 | Network failure without a response, after any retries (some are not retried; see [Retries](#retries)) | `NSF API <operation> failed (<axios error message>)`, or `(network error)` when the error has no message |
 | The request was cancelled | `NSF API <operation> was cancelled` |
 | The caller's cancellation while waiting for a shared `includeCoPIs` fetch | `NSF API search was cancelled` |
 | The response body is neither an object nor a string | `Unexpected NSF API response format` |
+| The parsed body has no `response` object (an HTML error page, `{}`, a proxy's JSON error) | `Unexpected NSF API response (no "response" object, content-type <type>)`; the content-type part is left out when the reply has none |
 | The body is not JSON or XML, or parses to `null` | `Failed to parse NSF API response` |
 | `search_by_pi` with `includeCoPIs` matches more than 250 awards on one side | `Search matches <total> awards, more than the 250 that can be merged; narrow it (e.g. add firstName, institution, stateCode or a date range)` |
 | A date filter that does not parse reaches the client | `Invalid date for <field>: <value> (expected mm/dd/yyyy or yyyy-mm-dd)`, where `<field>` is the API name, such as `startDateStart` |
@@ -180,7 +189,7 @@ above:[^api-client] [^install-guide]
 
 | Retried | Not retried |
 |---|---|
-| Network errors without a response (except those listed as not retried), timeouts (`ECONNABORTED`), HTTP 429, HTTP 5xx | Cancelled requests, other HTTP 4xx, `serviceNotification` errors (they arrive as HTTP 200), network errors that axios-retry treats as permanent: DNS lookup failures (`ENOTFOUND`), an unreachable network (`ENETUNREACH`), TLS certificate errors (such as `CERT_HAS_EXPIRED`), and errors without an error code |
+| Network errors without a response (except those listed as not retried), timeouts (`ECONNABORTED`), HTTP 429, HTTP 5xx | Cancelled requests, other HTTP 4xx (including 404), `serviceNotification` errors and bodies without a `response` object (they arrive as HTTP 200), network errors that axios-retry treats as permanent: DNS lookup failures (`ENOTFOUND`), an unreachable network (`ENETUNREACH`), TLS certificate errors (such as `CERT_HAS_EXPIRED`), and errors without an error code |
 
 - The number of retries after the first attempt is `NSF_API_MAX_RETRIES` (default `2`), so a request makes at most
   three attempts by default.

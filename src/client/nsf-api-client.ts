@@ -307,13 +307,12 @@ export class NSFApiClient {
     options: RequestOptions
   ): Promise<NSFAward | null> {
     try {
-      // A missing award comes back as HTTP 200 with an empty list
+      // A missing award comes back as HTTP 200 with an empty list, never a
+      // 404, so a 404 (like any other error status) means the API is broken
+      // or has moved and must not read as "no such award"
       const data = await this.get(path, undefined, options.signal);
       return this.extractAwards(data)[0] ?? null;
     } catch (error) {
-      if (axios.isAxiosError(error) && error.response?.status === 404) {
-        return null;
-      }
       throw this.toError(error, operation);
     }
   }
@@ -326,6 +325,7 @@ export class NSFApiClient {
     const response = await this.client.get<unknown>(path, { params, signal });
     const data = await parseResponse(response.data);
     assertNoServiceError(data);
+    assertNSFResponse(data, response.headers?.['content-type']);
     return data;
   }
 
@@ -415,6 +415,20 @@ export function assertNoServiceError(data: NSFSearchResponse): void {
     throw new Error(
       errors.map((n) => `${n.notificationCode}: ${n.notificationMessage}`).join('; ')
     );
+  }
+}
+
+/**
+ * Every real NSF reply, including a search with no matches, carries a
+ * `response` object. Anything else (an HTML error page, `{}`, a proxy's JSON
+ * error) must not read as "no results" or "award not found".
+ */
+export function assertNSFResponse(data: NSFSearchResponse, contentType?: unknown): void {
+  const { response } = data as { response?: unknown };
+  if (typeof response !== 'object' || response === null || Array.isArray(response)) {
+    const type =
+      typeof contentType === 'string' && contentType ? `, content-type ${contentType}` : '';
+    throw new Error(`Unexpected NSF API response (no "response" object${type})`);
   }
 }
 

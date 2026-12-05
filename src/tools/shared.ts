@@ -7,7 +7,7 @@ import type { z } from 'zod';
 import type { NSFAward, NSFSearchParams } from '../types/nsf-api.types.js';
 import type { SearchOutput } from '../types/mcp-tools.types.js';
 import { NSF_RESULT_CAP } from '../client/nsf-api-client.js';
-import { parseFieldList, pickFields, toSummary } from '../utils/normalize.js';
+import { PUBLICATION_FIELDS, parseFieldList, pickFields, toSummary } from '../utils/normalize.js';
 
 /** Per-call context handed to tool handlers */
 export interface ToolContext {
@@ -48,7 +48,39 @@ export function shapeAward(
   if (printFields) {
     return pickFields(award, parseFieldList(printFields));
   }
-  return detail === 'full' ? { ...award } : toSummary(award);
+  if (detail === 'summary') {
+    return toSummary(award);
+  }
+  // A full search page would otherwise carry each award's outcomes report
+  // HTML and publication list (up to 75 KB a record); printFields,
+  // get_award_details and get_project_outcomes still reach them
+  const record: Record<string, unknown> = { ...award };
+  delete record.projectOutComesReport;
+  for (const field of PUBLICATION_FIELDS) {
+    delete record[field];
+  }
+  return record;
+}
+
+/** Short text line that tells text-only clients how to page */
+export function pagingHint(data: {
+  returned: number;
+  totalResults: number;
+  offset: number;
+  hasMore: boolean;
+  nextOffset?: number;
+  capped: boolean;
+}): string {
+  const total = data.capped ? `${NSF_RESULT_CAP}+` : String(data.totalResults);
+  return (
+    `Showing ${data.returned} of ${total} matching awards (offset ${data.offset}).` +
+    (data.hasMore && data.nextOffset !== undefined
+      ? ` More results are available: call again with offset=${data.nextOffset}.`
+      : '') +
+    (data.capped
+      ? ' The NSF API caps counts and paging at 10,000; narrow the search to reach the rest.'
+      : '')
+  );
 }
 
 /** Map the status filter (and the deprecated includeExpired) to API flags */
@@ -91,15 +123,19 @@ export function buildSearchOutput(params: {
     totalEstimatedAmt += award.estimatedTotalAmt ?? 0;
   }
 
-  return {
-    awards: awards.map((a) => shapeAward(a, detail, printFields)),
+  const paging = {
     totalResults,
     offset,
-    limit,
     returned: awards.length,
     hasMore,
     ...(hasMore ? { nextOffset: next } : {}),
-    capped: totalResults >= NSF_RESULT_CAP,
-    pageSummary: { totalEstimatedAmt, byInstitution, byProgram }
+    capped: totalResults >= NSF_RESULT_CAP
+  };
+  return {
+    awards: awards.map((a) => shapeAward(a, detail, printFields)),
+    ...paging,
+    limit,
+    pageSummary: { totalEstimatedAmt, byInstitution, byProgram },
+    hint: pagingHint(paging)
   };
 }

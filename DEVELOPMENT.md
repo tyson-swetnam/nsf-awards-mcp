@@ -72,7 +72,7 @@ src/
     normalize.ts           normalizeAward, parsePerson, toSummary, SUMMARY_FIELDS, PUBLICATION_FIELDS,
                            pickFields, parseFieldList
     date-utils.ts          normalizeToNSFDate and friends (time-zone independent)
-    html-utils.ts          htmlToText for outcome reports
+    html-utils.ts          htmlToText for outcome reports (entities decoded by the `entities` package)
     logger.ts              winston logger, stderr only
 tests/
   client/ tools/ server/ utils/   offline unit tests
@@ -98,7 +98,7 @@ deployment/                Cloud Run, AWS, nginx and systemd examples
 - `rpp` clamped to 1-25 for tool pages (`searchAllPages` asks for larger pages) and never past record 10000; empty parameters dropped
 - multi-word `awardeeName`, `perfLocation` and `fundProgramName` wrapped in quotes (the API otherwise matches any word)
 - HTTP-200 `serviceNotification` errors (`AwardAPI-002`, and `FATAL` notices such as `AwardAPI-004`) thrown as errors
-- a 404 or an empty `award` list for a single award mapped to `null` (tools turn that into `NotFoundError`)
+- an empty `award` list for a single award mapped to `null` (tools turn that into `NotFoundError`); a 404, or any body without a `response` object, is an error, never "not found"
 - records passed through `normalizeAward()` (numbers, booleans, parsed people, `piMiddleInitial`, `hasOutcomesReport`)
 - retries via `axios-retry` for network errors, timeouts, 5xx and 429, never for cancellations; tool calls pass the request's `AbortSignal`
 - `searchAllPages()` fetches a whole search (refusing more than 250 matches): a first page of 25 to learn the total, then the remainder in one larger request (the API serves pages above 25 when asked). It caches the result for `cacheTtlMs` and shares one fetch between concurrent callers, so a caller's cancellation only abandons its own wait. Only the `includeCoPIs` merge uses it.

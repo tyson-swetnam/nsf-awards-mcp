@@ -45,6 +45,7 @@ interface SearchData {
     byInstitution: Record<string, number>;
     byProgram: Record<string, number>;
   };
+  hint?: string;
 }
 
 function childEnv(extra: Record<string, string> = {}): Record<string, string> {
@@ -212,6 +213,8 @@ function describeTools(era: Era): void {
         expect(textAt(result, 1)).toBe(
           `Showing 5 of ${data.totalResults} matching awards (offset 0). More results are available: call again with offset=5.`
         );
+        // Also in the data, for clients that forward only the first block
+        expect(data.hint).toBe(textAt(result, 1));
       });
 
       it('detail "full" returns complete records with abstracts', async () => {
@@ -224,7 +227,19 @@ function describeTools(era: Era): void {
         for (const award of data.awards) {
           expect(String(award.abstractText).length).toBeGreaterThan(100);
           expect(award).toHaveProperty('awardeeAddress');
+          for (const field of ['projectOutComesReport', 'jrnl', 'publicationResearch']) {
+            expect(award).not.toHaveProperty(field);
+          }
         }
+      });
+
+      it('rejects a keyword with two quoted phrases before calling the API', async () => {
+        await expectToolError(
+          client,
+          'search_nsf_awards',
+          { keyword: '"wildfire smoke" "air quality"' },
+          /only one quoted phrase/
+        );
       });
 
       it('printFields projects records onto the requested fields', async () => {
@@ -331,6 +346,19 @@ function describeTools(era: Era): void {
         expect(data.returned).toBeGreaterThanOrEqual(3);
         for (const award of data.awards) {
           expect(isTyson(award.pdPIName)).toBe(true);
+        }
+      });
+
+      it('does not return PIs whose surname only starts with the last name', async () => {
+        const { data } = await callOk<SearchData>(client, 'search_by_pi', {
+          firstName: 'Christopher',
+          lastName: 'Roos'
+        });
+        expect(data.returned).toBeGreaterThan(0);
+        for (const award of data.awards) {
+          const w = String(award.pdPIName).toLowerCase().split(/\s+/);
+          expect(w).toContain('roos');
+          expect(w).toContain('christopher');
         }
       });
 

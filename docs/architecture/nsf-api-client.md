@@ -4,7 +4,7 @@ title: NSF API client
 description: "The NSFApiClient class that owns every NSF Award API quirk: parameter preparation, response parsing, serviceNotification errors, retries, cancellation, and the cached multi-page fetch behind search_by_pi with includeCoPIs."
 resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/client/nsf-api-client.ts
 tags: [architecture, client, nsf-api, retries, cache, cancellation]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: client-source
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/client/nsf-api-client.ts
@@ -26,10 +26,10 @@ sources:
     title: src/tools/search-by-pi.ts
   - id: tools-shared
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/tools/shared.ts
-    title: src/tools/shared.ts (buildSearchOutput)
+    title: src/tools/shared.ts (buildSearchOutput, pagingHint)
   - id: server-source
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/server.ts
-    title: src/server.ts (pagingHint, resource templates)
+    title: src/server.ts (resource templates)
   - id: claude-md
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/CLAUDE.md
     title: CLAUDE.md, Architecture and Live API behaviour sections
@@ -56,7 +56,7 @@ The upstream behaviour the client works around is documented in the [NSF API](..
 | `PHRASE_FIELDS` (internal) | `awardeeName`, `perfLocation`, `fundProgramName` | Fields whose multi-word values are wrapped in quotes |
 | `DATE_FIELDS` (internal) | `startDateStart`, `startDateEnd`, `expDateStart`, `expDateEnd`, `dateStart`, `dateEnd` | Fields normalized to `mm/dd/yyyy` |
 
-`NSF_RESULT_CAP` is also used by `buildSearchOutput` (to compute `hasMore` and `capped`) and by `pagingHint` (to print `10000+`).[^tools-shared][^server-source] The cap and page sizes are described from the API side in [Paging and limits](../nsf-api/paging-and-limits.md).
+`NSF_RESULT_CAP` is also used by `buildSearchOutput` (to compute `hasMore` and `capped`) and by `pagingHint` (to print `10000+`), both in `src/tools/shared.ts`.[^tools-shared] The cap and page sizes are described from the API side in [Paging and limits](../nsf-api/paging-and-limits.md).
 
 ## Configuration
 
@@ -100,10 +100,11 @@ Every search goes through the private `prepareParams(params, maxPageSize)`, whic
 
 ## Reading responses
 
-`get(path, params, signal)` performs the request, parses the body and checks it for service errors:[^client-source]
+`get(path, params, signal)` performs the request, parses the body, checks it for service errors and checks that it is an NSF reply:[^client-source]
 
 - **`parseResponse(data)`** accepts a body axios already parsed as JSON, a JSON string, or an XML string. XML goes through `xml2js.parseStringPromise` with `explicitArray: false` and `ignoreAttrs: true`. A body of another type throws `Unexpected NSF API response format`. A body that parses as neither JSON nor XML, or that parses to `null` or a non-object (an empty body or a bare `null`), throws `Failed to parse NSF API response`.
 - **`assertNoServiceError(data)`** throws when `response.serviceNotification` holds any notice whose `notificationType` is `ERROR` or `FATAL` (case-insensitive). The message is each notice as `<notificationCode>: <notificationMessage>`, joined with `; `. The API reports rejected parameters (AwardAPI-002) this way with HTTP 200, and a request past record 10000 as a `FATAL` AwardAPI-004 notice.[^client-source][^claude-md]
+- **`assertNSFResponse(data, contentType)`** throws `Unexpected NSF API response (no "response" object, content-type <type>)` when the body has no top-level `response` object (or it is not an object). Every real reply has one, even a search with no matches, so an HTML error page, `{}` or a proxy's JSON error fails instead of reading as "no results" or "award not found". The content-type part comes from the reply's `content-type` header and is left out when there is none.
 - **`extractAwards(data)`** returns `[]` when `response.award` is missing, treats a single `award` object as a one-element list, and runs `normalizeAward` on each record (see [Normalization](normalization.md)).
 
 For a search page, `searchPage` computes the paging fields from `response.metadata.totalCount`, which it converts with `Number()` because XML bodies carry numbers as strings:[^client-source]
@@ -113,7 +114,7 @@ For a search page, `searchPage` computes the paging fields from `response.metada
 | `totalResults` | `totalCount` | `offset + awards.length` |
 | `hasMore` | `offset + awards.length < min(totalCount, 10000)` | `awards.length` equals the prepared `rpp` (or the page-size limit when `rpp` is unset) |
 
-For a single award, `fetchSingle` returns the first extracted record, or `null` when the list is empty: a missing award comes back as HTTP 200 with an empty `award` list. An HTTP 404 also maps to `null`. The tools turn `null` into a `NotFoundError`.[^client-source][^claude-md]
+For a single award, `fetchSingle` returns the first extracted record, or `null` when the list is empty: a missing award comes back as HTTP 200 with an empty `award` list. The tools turn `null` into a `NotFoundError`.[^client-source][^claude-md] An HTTP 404 does not map to `null`: since the API never answers a missing award that way, a 404 means it has moved or broken, so `fetchSingle` throws `NSF API <operation> failed (HTTP 404)` like any other error status.[^client-source]
 
 ## Retries
 
@@ -126,7 +127,7 @@ A failed request is retried when it is:[^client-source]
 - HTTP `429`, or
 - HTTP `500` or above.
 
-A cancelled request (`axios.isCancel` or `ERR_CANCELED`) is never retried. Other 4xx responses and HTTP-200 service notices are not retried.[^client-source]
+A cancelled request (`axios.isCancel` or `ERR_CANCELED`) is never retried. Other 4xx responses (404 included), HTTP-200 service notices and bodies without a `response` object are not retried.[^client-source]
 
 ## Cancellation
 
@@ -158,11 +159,11 @@ Results are cached in memory for `cacheTtlMs`:[^client-source]
 | Cause | Message |
 |---|---|
 | Request cancelled | `NSF API <operation> was cancelled` |
-| HTTP error status (after retries) | `NSF API <operation> failed (HTTP <status>)` |
+| HTTP error status (after retries for 429 and 5xx; at once for others, including 404) | `NSF API <operation> failed (HTTP <status>)` |
 | Timeout without a response | `NSF API <operation> failed (timed out)` |
 | Other network failure | `NSF API <operation> failed (<axios message or "network error">)` |
 
-Failures other than cancellations are logged at error level as `NSF API request failed` with the operation, status and URL. Errors that are not axios errors, such as a service notice, an invalid date or the `searchAllPages` refusal, pass through unchanged.[^client-source] The tool layer returns all of them as `isError` results; see [Request flow](request-flow.md#errors) and [Errors](../reference/errors.md).
+Failures other than cancellations are logged at error level as `NSF API request failed` with the operation, status and URL. Errors that are not axios errors, such as a service notice, a body without a `response` object, an invalid date or the `searchAllPages` refusal, pass through unchanged.[^client-source] The tool layer returns all of them as `isError` results; see [Request flow](request-flow.md#errors) and [Errors](../reference/errors.md).
 
 [^client-source]: src/client/nsf-api-client.ts
 [^api-types]: NSF API types (RawNSFAward, NSFAward, NSFSearchParams)
@@ -170,7 +171,7 @@ Failures other than cancellations are logged at error level as `NSF API request 
 [^version-source]: src/version.ts
 [^tool-schemas]: Tool input and output schemas
 [^search-by-pi]: src/tools/search-by-pi.ts
-[^tools-shared]: src/tools/shared.ts (buildSearchOutput)
-[^server-source]: src/server.ts (pagingHint, resource templates)
+[^tools-shared]: src/tools/shared.ts (buildSearchOutput, pagingHint)
+[^server-source]: src/server.ts (resource templates)
 [^claude-md]: CLAUDE.md, Architecture and Live API behaviour sections
 [^dev-guide]: Developer guide, Architecture and Testing sections

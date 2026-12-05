@@ -3,7 +3,7 @@ type: Reference
 title: NSF API search parameters
 description: "The query parameters of the NSF Award API search endpoint as this project has verified them: which filter, which the API rejects or ignores, how tool inputs map to them, and the per-field quoting and name-matching rules."
 tags: [nsf-api, search, parameters, upstream, live-verified]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: api-behaviour
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/CLAUDE.md
@@ -73,7 +73,7 @@ How to read the "Evidence" column:
 
 | Parameter | Matches | Evidence |
 |---|---|---|
-| `keyword` | Free text across award fields. The tool schema says that several words match awards that contain any of them, and that a phrase in double quotes matches exactly. | Live suite (as the baseline). Quoting rule: code only[^tool-schema] |
+| `keyword` | Free text across award fields. Words separated by spaces match awards that contain any of them; uppercase `AND` requires all of them. One phrase in double quotes matches exactly; see [Keyword syntax](#keyword-syntax). | Live suite (as the baseline, and two quoted phrases). `AND` and quoting rules: code only[^tool-schema] |
 | `id` | One award id. `id=1114898` returns exactly one record. | CLAUDE.md, 2026-12-04. Live suite |
 | `ueiNumber` | Awardee Unique Entity Identifier, for example `ED44Y3W6P7B9` | Live suite |
 | `parentUeiNumber` | Parent organization UEI, for example `NKJGJQYQJKR3` | CLAUDE.md, 2026-12-04. Live suite |
@@ -85,8 +85,8 @@ How to read the "Evidence" column:
 | `awardeeZipCode` | ZIP code. Records can hold ZIP+4 (`"708030001"`). `85721` matches records whose ZIP starts with `85721`. | CLAUDE.md, 2026-12-04. Live suite |
 | `awardeeDistrictCode` | Congressional district, state code plus number, for example `AZ07` | CLAUDE.md, 2026-12-04. Live suite |
 | `piFirstName` | PI first name. Fuzzy on its own. | CLAUDE.md. Live suite (paired with `piLastName`) |
-| `piLastName` | PI last name | Live suite |
-| `pdPIName` | PI full name, unquoted. `"First Last"` gives the same result as `piFirstName` plus `piLastName`. | CLAUDE.md. Live suite |
+| `piLastName` | PI last name, matched as a prefix: `Roos` also matches Roosevelt | Live suite |
+| `pdPIName` | PI full name, unquoted. Matches whole words of the PI's name, so `"First Last"` finds that person. | CLAUDE.md (unquoted). Live suite (whole words) |
 | `coPDPI` | Co-PI name. A full name matches that person. A last name alone matches every Co-PI with that surname. | CLAUDE.md. Live suite |
 | `startDateStart`, `startDateEnd` | Award `startDate` on or after, on or before (`mm/dd/yyyy`) | CLAUDE.md. Live suite |
 | `expDateStart`, `expDateEnd` | Award `expDate` range (`mm/dd/yyyy`) | CLAUDE.md. Live suite |
@@ -145,7 +145,8 @@ The SDK validates tool arguments and applies their defaults. The handlers then b
 | `awardeeName` | `awardeeName` | `institutionName` (required) | `institution` |
 | `awardeeCity` | `awardeeCity` | `city` | not offered |
 | `awardeeStateCode` | `awardeeStateCode` | `stateCode` | `stateCode` |
-| `piFirstName`, `piLastName` | `piFirstName`, `piLastName` | not offered | `firstName`, `lastName` (required) |
+| `pdPIName` (from `search_by_pi`) | (see first row) | not offered | `"<firstName> <lastName>"`, or `lastName` alone when no first name is given |
+| `piFirstName`, `piLastName` | `piFirstName`, `piLastName` | not offered | `piLastName` only, set to `lastName` when no first name is given; never `piFirstName` |
 | `coPDPI` | `coPDPI` | not offered | With `includeCoPIs` only: `"<firstName> <lastName>"`, or `lastName` when no first name is given |
 | `startDateStart`, `startDateEnd` | `startDateFrom`, `startDateTo` | `startDateFrom`, `startDateTo` | `startDateFrom`, `startDateTo` |
 | `expDateStart`, `expDateEnd` | `expDateFrom`, `expDateTo` | `expDateFrom`, `expDateTo` | `expDateFrom`, `expDateTo` |
@@ -154,7 +155,7 @@ The SDK validates tool arguments and applies their defaults. The handlers then b
 | `offset` | `offset` | `offset` | `offset` (sent only without `includeCoPIs`) |
 | `rpp` | `limit` | `limit` | `limit` (sent only without `includeCoPIs`) |
 
-With `includeCoPIs`, `search_by_pi` runs two full searches through `searchAllPages`: one by `piFirstName`/`piLastName` and one by `coPDPI`. Each search gets the same institution, state, date and status filters. The handler keeps only awards that name the person as PI or Co-PI, sorts them, and pages them locally.[^pi-tool] See [search_by_pi](../tools/search-by-pi.md).
+With `includeCoPIs`, `search_by_pi` runs two full searches through `searchAllPages`: one by PI name (the same `pdPIName`, and for a surname alone `piLastName`, as the default mode) and one by `coPDPI`. Each search gets the same institution, state, date and status filters. The handler keeps only awards that name the person as PI or Co-PI, sorts them, and pages them locally.[^pi-tool] See [search_by_pi](../tools/search-by-pi.md).
 
 ## Status flags
 
@@ -180,7 +181,7 @@ Quoting works per field, and the client never quotes the other fields:[^api-beha
 | `awardeeName`, `perfLocation`, `fundProgramName` | Matches any word | Matches the phrase (the client quotes these) |
 | `pdPIName` | `"First Last"` matches that PI | Returns nothing |
 | `coPDPI` | Full name matches that person | Returns nothing |
-| `piLastName` | Matches the surname | Matches more |
+| `piLastName` | Matches surnames that start with the value[^live-api-tests] | Matches more |
 | `awardeeCity` | Matches any word | Matches any word |
 
 The tool schemas tell callers to pair `awardeeCity` (or `city`) with a state code for this reason.[^tool-schema]
@@ -190,10 +191,24 @@ The tool schemas tell callers to pair `awardeeCity` (or `city`) with a state cod
 These rules were verified against the live API:[^api-behaviour][^live-api-tests]
 
 - `coPDPI` with a full name (`"First Last"`) matches that person. A last name alone matches every Co-PI with that surname, so it returns at least as many awards.
-- `piFirstName` on its own is fuzzy. Pair it with `piLastName`. The pair narrows a `piLastName`-only search to the PI with that first name.
-- Unquoted `pdPIName` with `"First Last"` gives the same result as `piFirstName` plus `piLastName`.
+- `piFirstName` on its own is fuzzy.[^api-behaviour]
+- `piLastName` is a prefix match: `piLastName=Roos` also returns PIs named Roosevelt.[^live-api-tests][^pi-tool]
+- Unquoted `pdPIName` with `"First Last"` matches whole words of the PI's name, so every award it returns names that person. `piFirstName` plus `piLastName` is looser: because `piLastName` is a prefix match and `piFirstName` is fuzzy, it returns more awards, including other people whose surname starts with the searched one. They differ whenever another PI's surname starts with the searched one, or the fuzzy first name matches someone else.[^live-api-tests]
+- For a surname alone, `pdPIName` plus `piLastName` returns fewer awards than `piLastName` alone and no longer matches the longer surnames (`Roos` without Roosevelt).[^live-api-tests]
 
-The server instructions pass these rules on to the model.[^server] Because the API's name matching is loose, `search_by_pi` with `includeCoPIs` checks each merged record locally. It keeps a record only when every word of the requested name appears in one person's name: `pdPIName`, a `pi` entry or a `coPDPI` entry. Case and the characters `,`, `.`, `(` and `)` are ignored.[^pi-tool]
+`search_by_pi` therefore sends `pdPIName="<first> <last>"` for a full name, and `pdPIName` plus `piLastName` for a surname alone.[^pi-tool] The server instructions pass the main rules on to the model.[^server] Because the API's name matching is loose, `search_by_pi` with `includeCoPIs` checks each merged record locally. It keeps a record only when every word of the requested name appears in one person's name: `pdPIName`, a `pi` entry or a `coPDPI` entry. Both names are normalized to Unicode NFC, case is ignored, `’` and `‘` count as `'`, and the names are split into words at spaces, `,`, `.`, `(`, `)`, hyphens and dashes, so a hyphenated surname such as `Jimenez-Sandoval` matches.[^pi-tool]
+
+## Keyword syntax
+
+`keyword` takes a small query syntax. The tool schema and the server instructions describe it, and the schema rejects
+the forms the API mishandles:[^tool-schema][^server]
+
+- Words separated by spaces match awards that contain any of them. Uppercase `AND` between words requires all of them, for example `CAREER AND "machine learning"`.
+- One phrase in double quotes matches exactly.
+- The API reads everything from the first double quote to the last as one phrase. Two quoted phrases, such as `"wildfire smoke" "air quality"`, therefore match almost nothing; the live suite checks that they return under a fifth of the single phrase's count.[^live-api-tests] Join a quoted phrase to other words with `AND` instead (`"wildfire smoke" AND health`).
+- An unmatched double quote or parenthesis fails upstream with a generic `AwardAPI-004` notice.[^tool-schema]
+
+The schema rejects an unmatched double quote, an unmatched parenthesis and more than one quoted phrase before any request is sent, with the messages listed in [Errors](../reference/errors.md#input-validation-errors). Award types such as CAREER, REU or SBIR are spread over many programs, so the `fundProgramName` description points callers to `keyword` for them.[^tool-schema]
 
 ## Dates
 

@@ -3,7 +3,7 @@ type: Guide
 title: Adding or changing a tool
 description: The steps, contracts and checklist for adding a new MCP tool to nsf-awards-mcp or changing an existing one.
 tags: [development, tools, zod, schemas, contributing]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: development-guide
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/DEVELOPMENT.md
@@ -134,8 +134,9 @@ arguments never reach the handler: the client gets an error result such as
 **Return data or throw.** The registration wrapper in `server.ts` does the rest:[^server-ts]
 
 - On success it returns `structuredContent` set to the data plus a text block with the same data as
-  JSON. If the data has an `awards` array and a numeric `totalResults`, it adds a second text block,
-  the paging hint.
+  JSON. If the data has a string `hint` (as every `buildSearchOutput` result does), it adds a second
+  text block with that hint. The hint lives in the data because some clients, Claude Code among
+  them, forward only the structured content or the first block to the model.
 - On a thrown error it returns `isError: true` with the error message as the only text block. Throw
   `NotFoundError` from `tools/shared.ts` for a missing award or report.
 - It logs `Tool call completed` or `Tool call failed` with the tool name and duration.

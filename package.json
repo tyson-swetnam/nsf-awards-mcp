@@ -31,6 +31,7 @@
     "@modelcontextprotocol/server": "^2.4.0",
     "axios": "^1.6.2",
     "axios-retry": "^4.0.0",
+    "entities": "^6.0.1",
     "winston": "^3.11.0",
     "xml2js": "^0.6.2",
     "zod": "^4.6.5"

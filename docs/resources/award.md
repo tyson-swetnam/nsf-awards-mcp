@@ -4,7 +4,7 @@ title: "nsf://award/{id}"
 description: "Resource template that returns the full normalized record of one NSF award as JSON, without publications or the Project Outcomes Report."
 resource: "nsf://award/{id}"
 tags: [resources, awards, json]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: server-source
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/server.ts
@@ -68,7 +68,9 @@ When a client reads `nsf://award/<id>`, the server:
    API is not called. Unlike the `awardId` argument of the tools, there is no 1 to 10 digit length limit and no
    trimming.[^server-source] [^server-tests]
 3. Fetches the award with the client's `getAward`, which calls `GET /awards/{id}.json` and passes the request's
-   cancellation signal. A missing award (an empty `award` list, or an HTTP 404) becomes "not found".[^api-client]
+   cancellation signal. A missing award (HTTP 200 with an empty `award` list) becomes "not found". An HTTP 404 or a
+   body without a `response` object is not a missing award: it fails as an upstream error (see
+   [Errors](#errors)).[^api-client]
 4. Copies the normalized record and deletes `projectOutComesReport` and the publication fields `jrnl`,
    `publicationResearch` and `publicationConference`.[^server-source] [^normalize-source]
 5. Returns one content item with the same URI, MIME type `application/json` and the record as compact JSON text
@@ -110,9 +112,10 @@ A read that finds nothing fails with a protocol-level `ResourceNotFoundError`, n
 [^server-tests] This message differs from the tool's (`No NSF award found with ID <id>`). The same error is used for
 an id that is not all digits.
 
-Upstream failures (HTTP errors after retries, timeouts, cancellation, `serviceNotification` errors) are thrown by the
-client with the messages listed in [Errors](../reference/errors.md), for example
-`NSF API award lookup failed (HTTP 503)`.[^api-client]
+Upstream failures (HTTP errors, including a 404, which is not retried; timeouts and 5xx after retries; cancellation;
+`serviceNotification` errors; a body without a `response` object) are thrown by the client with the messages listed
+in [Errors](../reference/errors.md), for example `NSF API award lookup failed (HTTP 503)` or
+`Unexpected NSF API response (no "response" object, content-type text/html)`.[^api-client]
 
 ## Examples
 

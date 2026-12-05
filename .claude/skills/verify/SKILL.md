@@ -17,9 +17,9 @@ npm run validate:live   # quick smoke: legacy (2025-11-25) + modern (2026-07-28)
 
 ## Result shape (v2)
 
-- `res.structuredContent` is the data. Search tools: `{ awards, totalResults, offset, limit, returned, hasMore, nextOffset?, capped, pageSummary }`. `get_award_details`: `{ award }`. `get_project_outcomes`: `{ awardId, title, ..., outcomesReport, outcomesReportHtml? }`.
+- `res.structuredContent` is the data. Search tools: `{ awards, totalResults, offset, limit, returned, hasMore, nextOffset?, capped, pageSummary, hint }`. `get_award_details`: `{ award }`. `get_project_outcomes`: `{ awardId, title, ..., outcomesReport, outcomesReportHtml? }`.
 - `res.content[0].text` is the same object as JSON: an object, not an array of awards.
-- `res.content[1].text` (search tools only) is the paging hint: `Showing X of N matching awards (offset k). More results are available: call again with offset=M.` (`N` reads `10000+` when capped).
+- `res.content[1].text` (search tools only) repeats `structuredContent.hint`, the paging hint: `Showing X of N matching awards (offset k). More results are available: call again with offset=M.` (`N` reads `10000+` when capped).
 - Errors: `res.isError === true`, message in `res.content[0].text`. Invalid arguments come back the same way (`Input validation error: Invalid arguments for tool search_by_pi: lastName: ...`) in both eras; still wrap `callTool` in try/catch for transport failures.
 
 ## Ad-hoc stdio driver
@@ -98,6 +98,8 @@ Compare against the raw API with `curl -s -G https://www.research.gov/awardapi-s
 - `coPDPI` is a list of names (with ` (Former)`) in summaries, but a list of `{ name, email?, former }` objects in full records, `printFields` projections and `get_award_details`. `pi` is objects too.
 - Summaries carry only the summary fields (no `abstractText`, `perfLocation`, `cfdaNumber`, ...). To check a filter on another field, ask for `detail: 'full'` or `printFields: 'id,perfLocation'`.
 - `cfdaNumber`, `primaryProgram`, `coPDPI` and `fundsObligated` hold several values, so check with "contains", not equality.
+- Search `detail: 'full'` records leave out `projectOutComesReport` and the publication fields (`printFields` can still name them).
+- `search_by_pi` sends `pdPIName` (plus `piLastName` for a surname alone), never `piFirstName`: upstream `piLastName` is a prefix match.
 - `get_award_details` never includes `projectOutComesReport`, and drops `jrnl`/`publicationResearch`/`publicationConference` unless `includePublications: true`. `get_project_outcomes` omits `outcomesReportHtml` unless `includeHtml: true`.
 - If you print the raw tool text, don't truncate it before `JSON.parse`, because full records with abstracts are large.
 - `LOG_LEVEL=error` hides the server's info/warn logs; tool results are the evidence, not stderr.

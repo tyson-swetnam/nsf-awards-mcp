@@ -40,7 +40,7 @@ All search tools take `status` (`active` / `expired` / `all`), `detail` (`summar
 
 ### Result shape
 
-Search tools return this envelope as `structuredContent`. `content[0]` holds the same object as JSON text, and `content[1]` is a paging hint for text-only clients:
+Search tools return this envelope as `structuredContent`. `content[0]` holds the same object as JSON text, and `content[1]` repeats the paging `hint` for text-only clients:
 
 ```json
 {
@@ -64,7 +64,8 @@ Search tools return this envelope as `structuredContent`. `content[0]` holds the
     "totalEstimatedAmt": 12345678,
     "byInstitution": { "...": 3 },
     "byProgram": { "...": 2 }
-  }
+  },
+  "hint": "Showing 25 of 981 matching awards (offset 0). More results are available: call again with offset=25."
 }
 ```
 

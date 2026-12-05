@@ -2,14 +2,7 @@
  * Minimal HTML-to-text conversion for NSF Project Outcomes Reports
  */
 
-const ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: "'",
-  nbsp: ' '
-};
+import { decodeHTML } from 'entities';
 
 /**
  * Strip tags, turn block boundaries into line breaks and decode entities
@@ -24,18 +17,12 @@ export function htmlToText(html: string): string {
       .replace(/<[^>]+>/g, '')
       // Some reports are cut off mid-tag; drop the dangling fragment
       .replace(/<[a-z!/][^>]*$/i, '')
-      .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
-        if (entity[0] === '#') {
-          const code =
-            entity[1].toLowerCase() === 'x'
-              ? parseInt(entity.slice(2), 16)
-              : parseInt(entity.slice(1), 10);
-          return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
-            ? String.fromCodePoint(code)
-            : match;
-        }
-        return ENTITIES[entity.toLowerCase()] ?? match;
-      })
+      // Every HTML5 named and numeric entity (reports use &rsquo;, &mdash;,
+      // &shy; and others), then plain spaces for non-breaking ones and no soft
+      // hyphens, which only break text matching
+      .replace(/&[#a-z0-9]+;?/gi, (match) => decodeHTML(match))
+      .replace(/\u00a0/g, ' ')
+      .replace(/\u00ad/g, '')
       .replace(/\r/g, '')
       // Source indentation and empty bullets carry no meaning in plain text
       .replace(/[ \t]+\n/g, '\n')

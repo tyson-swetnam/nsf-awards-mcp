@@ -4,7 +4,7 @@ title: "nsf://award/{id}/outcomes"
 description: "Resource template that returns the Project Outcomes Report of one NSF award as plain text."
 resource: "nsf://award/{id}/outcomes"
 tags: [resources, outcomes, text]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: server-source
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/server.ts
@@ -30,6 +30,9 @@ sources:
   - id: fixture-1114898
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/tests/fixtures/award-1114898.json
     title: Trimmed live API record of award 1114898
+  - id: package-json
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/package.json
+    title: package.json (runtime dependencies, including entities)
 ---
 
 # nsf://award/{id}/outcomes
@@ -70,8 +73,9 @@ When a client reads `nsf://award/<id>/outcomes`, the server:
    There is no length limit and no trimming, unlike the tools' `awardId` argument.[^server-source]
 3. Calls the client's `getProjectOutcomes`, which requests `GET /awards/{id}/projectoutcomes.json` with the
    request's cancellation signal.[^api-client]
-4. The client returns nothing (so the read fails as not found) when the award does not exist (an empty `award` list
-   or HTTP 404) or when the record has no `projectOutComesReport` (an absent or empty string).[^api-client]
+4. The client returns nothing (so the read fails as not found) when the award does not exist (HTTP 200 with an
+   empty `award` list) or when the record has no `projectOutComesReport` (an absent or empty string). An HTTP 404 or
+   a body without a `response` object is an upstream error, not "not found".[^api-client]
 5. Otherwise the report HTML is converted to plain text and returned as one content item with the same URI and MIME
    type `text/plain`.[^server-source]
 
@@ -80,14 +84,18 @@ the report field `projectOutComesReport`, with a capital C.[^api-behaviour]
 
 ## Content
 
-The text comes from `htmlToText` in `src/utils/html-utils.ts`, a minimal converter:[^html-utils]
+The text comes from `htmlToText` in `src/utils/html-utils.ts`, a small converter that uses the `entities` package
+for entity decoding:[^html-utils] [^package-json]
 
 - `script` and `style` elements are removed with their content.
 - `<br>` and the closing tags of `p`, `div`, `li`, `h1` to `h6` and `tr` become line breaks.
 - Each `<li>` opening tag becomes `- `, so list items read as bullets.
 - All other tags are removed. A tag cut off at the end of the report (some reports are truncated mid-tag) is dropped.
-- Numeric entities (`&#...;`, `&#x...;`) and the named entities `amp`, `lt`, `gt`, `quot`, `apos` and `nbsp` are
-  decoded. Other named entities are left as written.
+- Every HTML5 named entity (for example `&rsquo;`, `&mdash;`, `&copy;`) and every numeric entity (`&#...;`,
+  `&#x...;`) is decoded with `decodeHTML`. Each entity is decoded once, so `&amp;rsquo;` becomes `&rsquo;`. A numeric
+  entity out of the Unicode range becomes U+FFFD, the replacement character. Unknown names such as `&bogus;` are left
+  as written.
+- Non-breaking spaces become plain spaces, and soft hyphens (U+00AD, `&shy;`) are removed.
 - Carriage returns, indentation at line starts and ends, empty bullets and runs of three or more line breaks are
   collapsed, and the result is trimmed.
 
@@ -101,7 +109,8 @@ explanation after the id. The tool's message adds one:
 `No Project Outcomes Report for award <id>: the award does not exist, is still active, or predates outcome reports`.[^outcomes-tool]
 
 Upstream failures are thrown with the client messages listed in [Errors](../reference/errors.md), for example
-`NSF API project outcomes lookup failed (timed out)`.[^api-client]
+`NSF API project outcomes lookup failed (timed out)` or, for an HTTP 404, which is not retried,
+`NSF API project outcomes lookup failed (HTTP 404)`.[^api-client]
 
 ## Examples
 
@@ -139,3 +148,4 @@ contains `No Project Outcomes Report for award 9307607`.[^server-tests]
 [^usage-guide]: User guide
 [^api-behaviour]: Live API behaviour notes in CLAUDE.md
 [^fixture-1114898]: Trimmed live API record of award 1114898
+[^package-json]: package.json (runtime dependencies, including entities)

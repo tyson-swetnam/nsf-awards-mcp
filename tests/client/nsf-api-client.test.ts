@@ -71,6 +71,15 @@ function sentParams(mock: MockAdapter, n = 0): Record<string, unknown> {
 
 describe('NSFApiClient', () => {
   describe('searchAwards', () => {
+    it('throws on a body without a response object instead of reporting no results', async () => {
+      const { client, mock } = setup();
+      mock.onGet('/awards.json').reply(200, {});
+
+      await expect(client.searchAwards({ keyword: 'wildfire' })).rejects.toThrow(
+        'Unexpected NSF API response (no "response" object'
+      );
+    });
+
     it('returns normalized records from a real search page', async () => {
       const { client, mock } = setup();
       mock.onGet('/awards.json').reply(200, fixture('search-wildfire-page.json'));
@@ -649,12 +658,30 @@ describe('NSFApiClient', () => {
       await expect(client.getAward('99999999')).resolves.toBeNull();
     });
 
-    it('returns null for a 404 without retrying', async () => {
+    // The live API answers a missing award with HTTP 200 and an empty list,
+    // so a 404 means a moved or broken API, not "no such award"
+    it('throws on a 404 without retrying', async () => {
       const { client, mock } = setup();
       mock.onGet('/awards/123.json').reply(404);
 
-      await expect(client.getAward('123')).resolves.toBeNull();
+      await expect(client.getAward('123')).rejects.toThrow(
+        'NSF API award lookup failed (HTTP 404)'
+      );
       expect(mock.history.get).toHaveLength(1);
+    });
+
+    it.each([
+      ['an HTML page', '<html><body><p>Service unavailable</p></body></html>', 'text/html'],
+      ['an empty object', {}, 'application/json'],
+      ['a JSON error object', { error: 'gateway' }, 'application/json'],
+      ['a response that is not an object', { response: 'down' }, 'application/json']
+    ])('throws instead of returning null for %s', async (_label, body, type) => {
+      const { client, mock } = setup();
+      mock.onGet('/awards/123.json').reply(200, body, { 'content-type': type });
+
+      await expect(client.getAward('123')).rejects.toThrow(
+        `Unexpected NSF API response (no "response" object, content-type ${type})`
+      );
     });
 
     it('throws a descriptive error for other HTTP failures', async () => {
@@ -726,13 +753,15 @@ describe('NSFApiClient', () => {
       await expect(client.getProjectOutcomes('9307607')).resolves.toBeNull();
     });
 
-    it('returns null for a missing award (empty list or 404)', async () => {
+    it('returns null for a missing award and throws on a 404', async () => {
       const { client, mock } = setup();
       mock.onGet('/awards/1/projectoutcomes.json').reply(200, fixture('award-missing.json'));
       mock.onGet('/awards/2/projectoutcomes.json').reply(404);
 
       await expect(client.getProjectOutcomes('1')).resolves.toBeNull();
-      await expect(client.getProjectOutcomes('2')).resolves.toBeNull();
+      await expect(client.getProjectOutcomes('2')).rejects.toThrow(
+        'NSF API project outcomes lookup failed (HTTP 404)'
+      );
     });
 
     it('labels failures as a project outcomes lookup', async () => {

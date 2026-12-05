@@ -3,7 +3,7 @@ type: Reference
 title: NSF API response format
 description: "The shape of NSF Award API responses as observed live: the response envelope, string-typed record values and field quirks, in-band serviceNotification errors, missing records, and how the client normalizes each one."
 tags: [nsf-api, response, records, errors, upstream, live-verified]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: api-behaviour
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/CLAUDE.md
@@ -70,6 +70,12 @@ Sources: the type definitions[^api-types] and the fixtures.[^fixtures]
 | Any other string (not valid JSON) | Parsed as XML with `xml2js` (`explicitArray: false`, `ignoreAttrs: true`), which gives the same envelope shape with every value as a string. That is why the client converts `totalCount` with `Number(...)`. |
 
 The client throws `Failed to parse NSF API response` when a body is neither JSON nor XML. It throws the same error for an empty body or a bare `null`. A body that is not a string or an object gives `Unexpected NSF API response format`.
+
+Every real reply, including a search with no matches, has a top-level `response` object. After parsing and the
+service-notification check, `assertNSFResponse` throws `Unexpected NSF API response (no "response" object,
+content-type <type>)` when it is missing or is not an object, as with an HTML error page, `{}` or a proxy's JSON
+error. Such a body therefore fails instead of reading as "no results" or "award not found". The content-type part is
+left out when the reply has none.[^api-client][^client-tests]
 
 ## Record values
 
@@ -162,7 +168,7 @@ A missing award id returns HTTP 200 with an empty `award` list, not a 404:[^api-
 }
 ```
 
-This is the fixture `award-missing.json`.[^fixtures] `getAward` and `getProjectOutcomes` return `null` for it, and also for an HTTP 404. The tools turn `null` into a not-found error. See [GET /awards/{id}.json](award-by-id.md#response).
+This is the fixture `award-missing.json`.[^fixtures] `getAward` and `getProjectOutcomes` return `null` for it, and the tools turn `null` into a not-found error. An HTTP 404 is not treated this way: since the API never answers a missing award with 404, the client throws `NSF API <operation> failed (HTTP 404)` without a retry.[^api-client][^client-tests] See [GET /awards/{id}.json](award-by-id.md#response).
 
 ## Examples
 

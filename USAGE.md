@@ -87,43 +87,43 @@ All five tools are read-only (annotations `readOnlyHint: true`, `destructiveHint
 
 `search_nsf_awards`, `search_by_institution` and `search_by_pi` all take:
 
-| Parameter     | Type                                 | Default   | Notes                                                                                                                                                                                                                                                                                    |
-| ------------- | ------------------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `status`      | `"active"` \| `"expired"` \| `"all"` | `all`     | Award status filter                                                                                                                                                                                                                                                                      |
-| `detail`      | `"summary"` \| `"full"`              | `summary` | `summary`: the [summary fields](#summary-records). `full`: every field the API returns, including abstract, publications and the outcome report HTML (`projectOutComesReport`)                                                                                                           |
-| `printFields` | string                               |           | Comma-separated field names to return instead of the `detail` preset, e.g. `"id,title,abstractText,estimatedTotalAmt"`. Projects the normalized full record, so use normalized names (`piMiddleInitial`, `hasOutcomesReport`); `coPDPI` comes back as objects; unknown names are ignored |
-| `offset`      | integer 0-9999                       | `0`       | 0-based record offset; pass `nextOffset` from the previous result                                                                                                                                                                                                                        |
-| `limit`       | integer 1-25                         | `25`      | Results per page                                                                                                                                                                                                                                                                         |
+| Parameter     | Type                                 | Default   | Notes                                                                                                                                                                                                                                                                                       |
+| ------------- | ------------------------------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`      | `"active"` \| `"expired"` \| `"all"` | `all`     | Award status filter                                                                                                                                                                                                                                                                         |
+| `detail`      | `"summary"` \| `"full"`              | `summary` | `summary`: the [summary fields](#summary-records). `full`: every field, including the abstract (about 3-5 KB a record), except the publications (`jrnl`, `publicationResearch`, `publicationConference`) and the outcome report HTML (`projectOutComesReport`); name those in `printFields` |
+| `printFields` | string                               |           | Comma-separated field names to return instead of the `detail` preset, e.g. `"id,title,abstractText,estimatedTotalAmt"`. Projects the normalized full record, so use normalized names (`piMiddleInitial`, `hasOutcomesReport`); `coPDPI` comes back as objects; unknown names are ignored    |
+| `offset`      | integer 0-9999                       | `0`       | 0-based record offset; pass `nextOffset` from the previous result                                                                                                                                                                                                                           |
+| `limit`       | integer 1-25                         | `25`      | Results per page                                                                                                                                                                                                                                                                            |
 
 ### `search_nsf_awards`
 
 General search over every filter the live API honours. All parameters are optional; with none, it lists the newest awards.
 
-| Parameter                                      | Notes                                                                                                                                                  |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `keyword`                                      | Free text over title, abstract and other fields. Several words match awards containing any of them; wrap a phrase in double quotes to match it exactly |
-| `id`                                           | NSF award ID (7 digits)                                                                                                                                |
-| `ueiNumber`, `parentUeiNumber`                 | Awardee / parent organization Unique Entity Identifier                                                                                                 |
-| `cfdaNumber`                                   | Assistance Listing (CFDA) number, e.g. `47.050` (Geosciences)                                                                                          |
-| `awardeeName`                                  | Awardee organization, matched as a phrase (`University of Arizona`)                                                                                    |
-| `awardeeCity`                                  | Multi-word cities match any word; pair with `awardeeStateCode`                                                                                         |
-| `awardeeStateCode`, `awardeeCountryCode`       | Two-letter codes (`AZ`, `US`)                                                                                                                          |
-| `awardeeZipCode`                               | ZIP code                                                                                                                                               |
-| `awardeeDistrictCode`                          | Congressional district, state code + number (`AZ07`)                                                                                                   |
-| `piFirstName`                                  | Fuzzy on its own; combine with `piLastName`                                                                                                            |
-| `piLastName`                                   | PI last name                                                                                                                                           |
-| `pdPIName`                                     | PI full name, unquoted (`Tyson Swetnam`)                                                                                                               |
-| `coPDPI`                                       | Co-PI name. A full name matches that person; a last name alone matches every Co-PI with that surname                                                   |
-| `startDateFrom`, `startDateTo`                 | Award start date range                                                                                                                                 |
-| `expDateFrom`, `expDateTo`                     | Award expiration date range                                                                                                                            |
-| `dateStart`, `dateEnd`                         | Award action date (the record's `date` field) range                                                                                                    |
-| `estimatedTotalAmtFrom`, `estimatedTotalAmtTo` | Estimated total award amount range                                                                                                                     |
-| `fundsObligatedAmtFrom`, `fundsObligatedAmtTo` | Funds obligated to date range                                                                                                                          |
-| `fundProgramName`                              | Funding program, matched as a phrase (`Ecosystem Studies`)                                                                                             |
-| `transType`                                    | Award instrument: `Standard Grant`, `Continuing Grant`, `Cooperative Agreement`, `Fellowship Award`, ...                                               |
-| `perfLocation`                                 | Performing organization, matched as a phrase                                                                                                           |
-| `perfStateCode`, `perfCountryCode`             | Place of performance, two-letter codes                                                                                                                 |
-| `includeExpired`                               | Deprecated: use `status`. `false` means `status: "active"`; ignored when `status` is given                                                             |
+| Parameter                                      | Notes                                                                                                                                                                                                                                                                              |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `keyword`                                      | Free text over title, abstract and other fields. Words separated by spaces match any of them; uppercase `AND` requires all (`CAREER AND "machine learning"`). Quote one phrase to match it exactly; more than one quoted phrase, or an unmatched quote or parenthesis, is rejected |
+| `id`                                           | NSF award ID (7 digits)                                                                                                                                                                                                                                                            |
+| `ueiNumber`, `parentUeiNumber`                 | Awardee / parent organization Unique Entity Identifier                                                                                                                                                                                                                             |
+| `cfdaNumber`                                   | Assistance Listing (CFDA) number, e.g. `47.050` (Geosciences)                                                                                                                                                                                                                      |
+| `awardeeName`                                  | Awardee organization, matched as a phrase (`University of Arizona`)                                                                                                                                                                                                                |
+| `awardeeCity`                                  | Multi-word cities match any word; pair with `awardeeStateCode`                                                                                                                                                                                                                     |
+| `awardeeStateCode`, `awardeeCountryCode`       | Two-letter codes (`AZ`, `US`)                                                                                                                                                                                                                                                      |
+| `awardeeZipCode`                               | ZIP code                                                                                                                                                                                                                                                                           |
+| `awardeeDistrictCode`                          | Congressional district, state code + number (`AZ07`)                                                                                                                                                                                                                               |
+| `piFirstName`                                  | Fuzzy on its own; combine with `piLastName`                                                                                                                                                                                                                                        |
+| `piLastName`                                   | PI last name, matched as a prefix (`Roos` also finds `Roosevelt`); `pdPIName` is stricter                                                                                                                                                                                          |
+| `pdPIName`                                     | PI full name, unquoted (`Tyson Swetnam`)                                                                                                                                                                                                                                           |
+| `coPDPI`                                       | Co-PI name. A full name matches that person; a last name alone matches every Co-PI with that surname                                                                                                                                                                               |
+| `startDateFrom`, `startDateTo`                 | Award start date range                                                                                                                                                                                                                                                             |
+| `expDateFrom`, `expDateTo`                     | Award expiration date range                                                                                                                                                                                                                                                        |
+| `dateStart`, `dateEnd`                         | Award action date (the record's `date` field) range                                                                                                                                                                                                                                |
+| `estimatedTotalAmtFrom`, `estimatedTotalAmtTo` | Estimated total award amount range                                                                                                                                                                                                                                                 |
+| `fundsObligatedAmtFrom`, `fundsObligatedAmtTo` | Funds obligated to date range                                                                                                                                                                                                                                                      |
+| `fundProgramName`                              | Funding program, matched as a phrase (`Ecosystem Studies`). CAREER, REU or SBIR awards span many programs: search those with `keyword` instead                                                                                                                                     |
+| `transType`                                    | Award instrument: `Standard Grant`, `Continuing Grant`, `Cooperative Agreement`, `Fellowship Award`, ...                                                                                                                                                                           |
+| `perfLocation`                                 | Performing organization, matched as a phrase                                                                                                                                                                                                                                       |
+| `perfStateCode`, `perfCountryCode`             | Place of performance, two-letter codes                                                                                                                                                                                                                                             |
+| `includeExpired`                               | Deprecated: use `status`. `false` means `status: "active"`; ignored when `status` is given                                                                                                                                                                                         |
 
 Plus the [shared search parameters](#shared-search-parameters).
 
@@ -142,15 +142,15 @@ Plus the [shared search parameters](#shared-search-parameters). `pageSummary.byP
 
 ### `search_by_pi`
 
-| Parameter                      | Notes                                                                                |
-| ------------------------------ | ------------------------------------------------------------------------------------ |
-| `lastName`                     | Required. PI last name                                                               |
-| `firstName`                    | Matched loosely by the API, so check `pdPIName` in results                           |
-| `institution`                  | Awardee institution, matched as a phrase                                             |
-| `stateCode`                    | Awardee two-letter state code                                                        |
-| `startDateFrom`, `startDateTo` | Start date range                                                                     |
-| `expDateFrom`, `expDateTo`     | Expiration date range                                                                |
-| `includeCoPIs`                 | Default `false`. Also include awards where the person is a Co-PI (current or former) |
+| Parameter                      | Notes                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------- |
+| `lastName`                     | Required. PI last name                                                                |
+| `firstName`                    | Searched with `lastName` as the PI's full name; without it, every PI with the surname |
+| `institution`                  | Awardee institution, matched as a phrase                                              |
+| `stateCode`                    | Awardee two-letter state code                                                         |
+| `startDateFrom`, `startDateTo` | Start date range                                                                      |
+| `expDateFrom`, `expDateTo`     | Expiration date range                                                                 |
+| `includeCoPIs`                 | Default `false`. Also include awards where the person is a Co-PI (current or former)  |
 
 Plus the [shared search parameters](#shared-search-parameters).
 
@@ -177,7 +177,7 @@ Returns `{ awardId, title, pdPIName, awardeeName, startDate, expDate, outcomesRe
 
 ## Results
 
-Each tool result carries the data twice: as `structuredContent` (validated against the tool's output schema) and as JSON text in `content[0]`. Search results add a second text item, `content[1]`, with a paging hint.
+Each tool result carries the data twice: as `structuredContent` (validated against the tool's output schema) and as JSON text in `content[0]`. Search results also carry a paging hint, as the `hint` field and again as a second text item, `content[1]`.
 
 ### Search envelope
 
@@ -191,8 +191,9 @@ Each tool result carries the data twice: as `structuredContent` (validated again
 | `nextOffset`      | Present when `hasMore`: pass it as `offset`                                                                                       |
 | `capped`          | `true` when the count hit the API's 10,000 cap; narrow the search to reach the rest                                               |
 | `pageSummary`     | Aggregates over this page only: `totalEstimatedAmt`, `byInstitution` (count per awardee), `byProgram` (count per funding program) |
+| `hint`            | One-line paging guidance (the same text as `content[1]`)                                                                          |
 
-Paging hint (`content[1]`):
+Paging hint (`hint` and `content[1]`):
 
 ```text
 Showing 25 of 981 matching awards (offset 0). More results are available: call again with offset=25.
@@ -254,6 +255,8 @@ A failed call returns `isError: true` with a message in `content[0].text`, for e
 - `AwardAPI-002: Invalid parameter(s) ...` (the API rejected a parameter)
 - `Search matches 1234 awards, more than the 250 that can be merged; narrow it ...` (`includeCoPIs`)
 - `NSF API search failed (HTTP 503)` or `(timed out)` after retries
+- `Unexpected NSF API response (no "response" object, content-type text/html)` (the API sent something other than its usual JSON, e.g. an outage page)
+- `keyword can hold only one quoted phrase ...` or `keyword has an unmatched double quote` (rejected before the API is called)
 
 Invalid arguments (bad dates, reversed ranges, `limit` outside 1-25, missing required fields) are rejected before the API is called, also as `isError` results:
 
@@ -275,9 +278,9 @@ The templates appear in `resources/templates/list`; there is no resource listing
 The server sends these instructions to clients at connection time, so assistants know how to use the tools:
 
 - Searches return at most 25 awards per call, newest start date first. Page with `offset` (use `nextOffset`). The API counts and serves at most 10,000 matches; `capped: true` means narrow the search.
-- Records are compact summaries by default. Ask for `detail: "full"`, use `printFields`, or call `get_award_details` for the abstract and other fields. Amounts are numbers in US dollars; dates are `mm/dd/yyyy`. Inputs accept `mm/dd/yyyy` or `yyyy-mm-dd`.
-- Name matching: `awardeeName`/`institutionName`, `perfLocation` and `fundProgramName` match the whole phrase. `pdPIName` takes an unquoted full name. A first name alone is fuzzy, so always pair it with a last name. `coPDPI` with a last name alone matches every Co-PI with that surname.
-- `keyword` matches awards containing any of the words; put a phrase in double quotes to match it exactly.
+- Records are compact summaries by default. Ask for `detail: "full"` (about 3-5 KB per record, so lower `limit`), use `printFields`, or call `get_award_details` for the abstract and other fields. Amounts are numbers in US dollars; dates are `mm/dd/yyyy`. Inputs accept `mm/dd/yyyy` or `yyyy-mm-dd`.
+- Name matching: `awardeeName`/`institutionName`, `perfLocation` and `fundProgramName` match the whole phrase; use full official names (not abbreviations such as MIT). `pdPIName` takes an unquoted full name. A first name alone is fuzzy, so always pair it with a last name. `coPDPI` with a last name alone matches every Co-PI with that surname.
+- `keyword` matches awards containing any of the words; join words with uppercase `AND` to require all of them. Put one phrase in double quotes to match it exactly (only one quoted phrase per search). CAREER and similar award types are keywords, not program names.
 - The order of awards with equal start dates can change between calls, so a page boundary may repeat or skip one.
 - Project Outcomes Reports exist only for completed awards (roughly 2010 on). `hasOutcomesReport` says whether `get_project_outcomes` will find one.
 
@@ -286,7 +289,7 @@ The server sends these instructions to clients at connection time, so assistants
 - Give institutions their full official name ("Massachusetts Institute of Technology", not "MIT"); names are matched as phrases.
 - Pair a first name with a last name, and a city with a state code.
 - Narrow broad searches (a keyword, state or date range) when `capped` is `true`; the API won't page past record 10,000.
-- Ask for `printFields` when you need one or two extra fields across many awards instead of `detail: "full"`, which includes abstracts and publications.
+- Ask for `printFields` when you need one or two extra fields across many awards instead of `detail: "full"`, which includes abstracts.
 - For common surnames with `includeCoPIs`, add `firstName` plus `institution` or a date range.
 
 Example prompts:

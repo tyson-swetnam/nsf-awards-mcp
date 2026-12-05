@@ -5,7 +5,12 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { byStartDateDesc, namesPerson, searchByPITool } from '../../src/tools/search-by-pi.js';
+import {
+  byStartDateDesc,
+  namesPerson,
+  piNameParams,
+  searchByPITool
+} from '../../src/tools/search-by-pi.js';
 import { nsfApiClient } from '../../src/client/nsf-api-client.js';
 import { SearchByPISchema, SearchOutputSchema } from '../../src/types/mcp-tools.types.js';
 import { normalizeAward } from '../../src/utils/normalize.js';
@@ -74,7 +79,7 @@ describe('search_by_pi', () => {
   });
 
   describe('PI only (default)', () => {
-    it('searches piFirstName/piLastName with the API paging', async () => {
+    it('searches the full name as pdPIName with the API paging', async () => {
       const search = jest
         .spyOn(nsfApiClient, 'searchAwards')
         .mockResolvedValue({ awards: piLed(), totalResults: 40, hasMore: true });
@@ -108,8 +113,7 @@ describe('search_by_pi', () => {
         expDateStart: '01/01/1994',
         expDateEnd: '2020-01-01',
         ExpiredAwards: true,
-        piFirstName: 'Thomas',
-        piLastName: 'Swetnam',
+        pdPIName: 'Thomas Swetnam',
         offset: 25,
         rpp: 2
       });
@@ -136,6 +140,7 @@ describe('search_by_pi', () => {
       const result = await searchByPITool.handler(SearchByPISchema.parse({ lastName: 'Swetnam' }));
 
       expect(defined(search.mock.calls[0][0])).toStrictEqual({
+        pdPIName: 'Swetnam',
         piLastName: 'Swetnam',
         offset: 0,
         rpp: 25
@@ -154,6 +159,7 @@ describe('search_by_pi', () => {
         .mockResolvedValue({ awards: [], totalResults: 0, hasMore: false });
       await searchByPITool.handler(SearchByPISchema.parse({ lastName: 'Li', status }));
       expect(defined(search.mock.calls[0][0])).toStrictEqual({
+        pdPIName: 'Li',
         piLastName: 'Li',
         ...flags,
         offset: 0,
@@ -223,7 +229,7 @@ describe('search_by_pi', () => {
       expect(calls).toEqual(
         expect.arrayContaining([
           {
-            params: { ...filters, piFirstName: 'Thomas', piLastName: 'Swetnam' },
+            params: { ...filters, pdPIName: 'Thomas Swetnam' },
             signal: controller.signal
           },
           { params: { ...filters, coPDPI: 'Thomas Swetnam' }, signal: controller.signal }
@@ -242,7 +248,10 @@ describe('search_by_pi', () => {
       );
       const params = all.mock.calls.map(([p]) => defined(p));
       expect(params).toEqual(
-        expect.arrayContaining([{ piLastName: 'Swetnam' }, { coPDPI: 'Swetnam' }])
+        expect.arrayContaining([
+          { pdPIName: 'Swetnam', piLastName: 'Swetnam' },
+          { coPDPI: 'Swetnam' }
+        ])
       );
       expect(params).toHaveLength(2);
     });
@@ -416,10 +425,46 @@ describe('namesPerson', () => {
     expect(namesPerson(award, first, last)).toBe(expected);
   });
 
+  // Regression: names were split only on spaces and punctuation, so a
+  // hyphenated surname never matched and the person's own awards vanished
+  // from a merged includeCoPIs search
+  describe('hyphenated and typographic names', () => {
+    const hyphenated = crafted('2', '01/01/2020', 'Saul JIMENEZ-SANDOVAL', [
+      'Ana O\u2019Brien ana@example.edu'
+    ]);
+
+    it.each([
+      ['Saul', 'Jimenez-Sandoval', true],
+      [undefined, 'Jimenez-Sandoval', true],
+      ['Saul', 'Jimenez', true],
+      ['Saul', 'Sandoval', true],
+      ['Ana', "O'Brien", true],
+      ['Ana', 'O\u2019Brien', true],
+      ['Saul', 'Jimenez-Lopez', false]
+    ])('%s %s -> %s', (first, last, expected) => {
+      expect(namesPerson(hyphenated, first, last)).toBe(expected);
+    });
+  });
+
   it('matches on pdPIName even without a pi list', () => {
     const bare = { ...award, pi: undefined, coPDPI: undefined, pdPIName: 'Ann Smith' };
     expect(namesPerson(bare, 'Ann', 'Smith')).toBe(true);
     expect(namesPerson(bare, undefined, 'Roos')).toBe(false);
+  });
+});
+
+// Regression: piLastName is a prefix match upstream ("Roos" also returns
+// Roosevelts), so a first-and-last-name search returned other people's awards
+describe('piNameParams', () => {
+  it('searches a full name as whole words with pdPIName', () => {
+    expect(piNameParams('Christopher', 'Roos')).toStrictEqual({ pdPIName: 'Christopher Roos' });
+  });
+
+  it('pairs pdPIName with piLastName for a surname alone', () => {
+    expect(piNameParams(undefined, 'Roos')).toStrictEqual({
+      pdPIName: 'Roos',
+      piLastName: 'Roos'
+    });
   });
 });
 

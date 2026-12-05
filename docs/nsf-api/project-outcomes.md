@@ -4,7 +4,7 @@ title: "GET /awards/{id}/projectoutcomes.json"
 description: The NSF Award API outcomes endpoint, which returns an award's full record including the Project Outcomes Report HTML when the PI has filed one.
 resource: "https://www.research.gov/awardapi-service/v1/awards/{id}/projectoutcomes.json"
 tags: [nsf-api, outcomes, endpoint, upstream]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: nsf-api-docs
     resource: https://www.research.gov/common/webapi/awardapisearch-v1.htm
@@ -42,6 +42,9 @@ sources:
   - id: server
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/src/server.ts
     title: Server factory, instructions and resource templates
+  - id: package-json
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/package.json
+    title: package.json (runtime dependencies, including entities)
 ---
 
 # GET /awards/{id}/projectoutcomes.json
@@ -68,7 +71,9 @@ The tool and the resource template check the id before the request, as described
 
 `getProjectOutcomes` reads the first record of `response.award` and returns `null` in each of these cases:[^api-client][^client-tests]
 
-- The list is empty (the award does not exist), or the API answers 404.
+- The list is empty (the award does not exist). An HTTP 404 is not one of these cases: it throws
+  `NSF API project outcomes lookup failed (HTTP 404)` without a retry, because the API never answers a missing award
+  with 404.
 - The record has no `projectOutComesReport`, or the field is empty.
 
 Otherwise it returns an `NSFProjectOutcome`:[^api-types]
@@ -84,7 +89,7 @@ Otherwise it returns an `NSFProjectOutcome`:[^api-types]
 | `outcomesReport` | `projectOutComesReport` converted to plain text by `htmlToText` |
 | `outcomesReportHtml` | `projectOutComesReport` as filed |
 
-Failures throw `NSF API project outcomes lookup failed (<reason>)` (HTTP status, `timed out` or the network error message) or `NSF API project outcomes lookup was cancelled`. A `serviceNotification` of type ERROR or FATAL throws `<code>: <message>`, and a body that cannot be parsed also throws, as for [the search endpoint](award-search.md#failures-and-retries). Retries follow the same rules.[^api-client]
+Failures throw `NSF API project outcomes lookup failed (<reason>)` (HTTP status, `timed out` or the network error message) or `NSF API project outcomes lookup was cancelled`. A `serviceNotification` of type ERROR or FATAL throws `<code>: <message>`, and a body that cannot be parsed, or that has no `response` object, also throws, as for [the search endpoint](award-search.md#failures-and-retries). Retries follow the same rules.[^api-client]
 
 ### HTML to text
 
@@ -94,7 +99,8 @@ Failures throw `NSF API project outcomes lookup failed (<reason>)` (HTTP status,
 - It turns `<br>` and the ends of `p`, `div`, `li`, `h1`-`h6` and `tr` elements into line breaks.
 - It starts each list item with `- `.
 - It strips all other tags, and drops a dangling tag fragment at the end, because some reports are cut off in the middle of a tag.
-- It decodes numeric entities and `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and `&nbsp;`.
+- It decodes every HTML5 named entity (such as `&rsquo;`, `&mdash;` and `&copy;`) and every numeric entity with `decodeHTML` from the `entities` package, a runtime dependency.[^package-json] Each entity is decoded once (`&amp;rsquo;` becomes `&rsquo;`), a numeric entity outside the Unicode range becomes U+FFFD, and an unknown name such as `&bogus;` is left as written.
+- It turns non-breaking spaces into plain spaces and removes soft hyphens (U+00AD, `&shy;`), which would break text matching.
 - It removes `\r`, indentation and empty bullets, collapses three or more line breaks to two, and trims the result.
 
 ## How the server uses it
@@ -143,3 +149,4 @@ The fixture `award-9307607-no-report.json` has the same full record shape but no
 [^probe-script]: Raw curl probes of API parameters
 [^outcomes-tool]: get_project_outcomes handler
 [^server]: Server factory, instructions and resource templates
+[^package-json]: package.json (runtime dependencies, including entities)

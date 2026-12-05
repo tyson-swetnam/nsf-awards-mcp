@@ -3,7 +3,7 @@ type: Guide
 title: Development setup
 description: "Set up a development checkout of nsf-awards-mcp: prerequisites, npm scripts, project layout, code style and the contribution workflow."
 tags: [development, setup, npm, contributing]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: development-guide
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/DEVELOPMENT.md
@@ -141,17 +141,18 @@ directory.[^logger] Never use `console.log` in `src/`.[^claude-md]
 src/
   index.ts                 Entry point: stdio by default, HTTP with --http or MCP_TRANSPORT=http
   server.ts                createServer(): McpServer with SERVER_INFO and SERVER_INSTRUCTIONS,
-                           the 5 tools and 2 resource templates; toCallToolResult(), pagingHint()
+                           the 5 tools and 2 resource templates; toCallToolResult()
   http.ts                  createHttpApp() / startHttpServer(): /mcp, GET /health, Host/Origin
                            checks; httpOptionsFromEnv()
   version.ts               PACKAGE_NAME and VERSION, read from package.json
   client/
     nsf-api-client.ts      NSFApiClient: NSF API quirks, retries, normalization, cache
   tools/
-    shared.ts              ToolDefinition, NotFoundError, shapeAward, statusParams, buildSearchOutput
+    shared.ts              ToolDefinition, NotFoundError, shapeAward, statusParams, buildSearchOutput,
+                           pagingHint
     search-awards.ts       search_nsf_awards (toSearchParams maps tool args to API params)
     search-by-institution.ts
-    search-by-pi.ts        includes the PI + Co-PI merge (namesPerson, byStartDateDesc)
+    search-by-pi.ts        piNameParams, and the PI + Co-PI merge (namesPerson, byStartDateDesc)
     get-award-details.ts
     get-project-outcomes.ts
     index.ts               exports every tool
@@ -163,7 +164,7 @@ src/
                            PUBLICATION_FIELDS, pickFields, parseFieldList
     date-utils.ts          normalizeToNSFDate and friends (calendar strings are time-zone
                            independent; zoned date-times use the UTC day)
-    html-utils.ts          htmlToText for outcome reports
+    html-utils.ts          htmlToText for outcome reports (entities via the entities package)
     logger.ts              winston logger: stderr, plus logs/ files in production
 tests/
   client/ tools/ server/ utils/   offline unit tests

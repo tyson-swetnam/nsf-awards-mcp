@@ -3,7 +3,7 @@ type: Guide
 title: Testing
 description: "How nsf-awards-mcp is tested: the offline Jest suite, the live suite and smoke check against the real NSF API, fixtures, the verify skill and the CI workflows."
 tags: [development, testing, jest, ci, live-api]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T17:34:02Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
 sources:
   - id: development-guide
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/DEVELOPMENT.md
@@ -127,8 +127,8 @@ These are the same variables the server reads at run time; see
 
 | Directory | Files | What they cover |
 | --- | --- | --- |
-| `tests/client/` | `nsf-api-client.test.ts` | `NSFApiClient`: `searchAwards` (totals and `hasMore`, parameter preparation, service notifications, transport failures), `getAward`, `getProjectOutcomes`, `searchAllPages` and its cache, `assertNoServiceError`, `parseResponse`, `configFromEnv`. |
-| `tests/tools/` | `search-awards.test.ts`, `search-by-institution.test.ts`, `search-by-pi.test.ts`, `get-award-details.test.ts`, `get-project-outcomes.test.ts`, `shared.test.ts`, `schemas.test.ts` | Each tool handler and its argument mapping, the shared helpers (`NotFoundError`, `statusParams`, `shapeAward`, `buildSearchOutput` and the 10,000 record cap), and the input and output schemas (defaults, paging bounds, dates, ranges, required names, award ids, removed and unknown fields). |
+| `tests/client/` | `nsf-api-client.test.ts` | `NSFApiClient`: `searchAwards` (totals and `hasMore`, parameter preparation, service notifications, transport failures, bodies without a `response` object), `getAward` and `getProjectOutcomes` (including a 404 as an error, not "not found"), `searchAllPages` and its cache, `assertNoServiceError`, `parseResponse`, `configFromEnv`. |
+| `tests/tools/` | `search-awards.test.ts`, `search-by-institution.test.ts`, `search-by-pi.test.ts`, `get-award-details.test.ts`, `get-project-outcomes.test.ts`, `shared.test.ts`, `schemas.test.ts` | Each tool handler and its argument mapping, the shared helpers (`NotFoundError`, `statusParams`, `shapeAward`, `buildSearchOutput` and the 10,000 record cap), and the input and output schemas (defaults, paging bounds, dates, ranges, keyword syntax, required names, award ids, removed and unknown fields). |
 | `tests/server/` | `server.test.ts`, `http.test.ts` | `pagingHint`, `toCallToolResult`, and the MCP protocol on both eras (handshake, `tools/list`, tool calls, output schema enforcement, invalid input, client errors, resources). The HTTP app: routes, Host and Origin validation, real clients on both eras, `httpOptionsFromEnv`. |
 | `tests/utils/` | `date-utils.test.ts`, `html-utils.test.ts`, `normalize.test.ts` | Date parsing and formatting (including time-zone independence), `htmlToText`, and record normalization. |
 | `tests/live/` | `api.live.test.ts`, `mcp.live.test.ts` | The live suite (below). Excluded from `npm test`. |
@@ -215,11 +215,16 @@ them.[^jest-live-config]
 2 retries and the cache off. It takes the `keyword=wildfire` total as a baseline, then checks
 paging (consecutive pages, the last page, the 10,000 cap, the last record under the cap, `rpp`
 clamping, active plus expired partitioning), every search filter, the record shape, the detail and
-outcomes endpoints, and errors (an `AwardAPI-002` rejection and an invalid date).[^tests-dir]
+outcomes endpoints, and errors (an `AwardAPI-002` rejection and an invalid date). It also pins the API behaviour
+that the tools rely on: `piLastName` is a prefix match while `pdPIName` matches whole words, and a keyword with two
+quoted phrases matches almost nothing.[^tests-dir]
 
 **`tests/live/mcp.live.test.ts`** drives the built `build/index.js` with the MCP client SDK. It runs
 the full tool contract over stdio on the legacy and the modern (`2026-07-28`) era, then starts the
-server with `MCP_TRANSPORT=http` on a free port and repeats checks over Streamable HTTP. It fails
+server with `MCP_TRANSPORT=http` on a free port and repeats checks over Streamable HTTP. Among other things it checks
+that the paging hint is also in the result's `hint` field, that `detail: "full"` records leave out the outcomes
+report and publications, that a keyword with two quoted phrases is rejected before any API call, and that a
+`search_by_pi` full-name search returns no PI whose surname only starts with the last name. It fails
 early with `run npm run build first` if `build/index.js` is missing.[^tests-dir]
 
 Live assertions follow three rules:[^claude-md]

@@ -8,12 +8,31 @@ import type { NSFAward, NSFSearchParams } from '../types/nsf-api.types.js';
 import { nsfApiClient } from '../client/nsf-api-client.js';
 import { buildSearchOutput, statusParams, type ToolDefinition } from './shared.js';
 
-/** Lower-cased words of a name, ignoring punctuation */
+/**
+ * Lower-cased words of a name, ignoring punctuation. Hyphens split too, so
+ * "Jimenez-Sandoval" holds the word "jimenez", and a typographic apostrophe
+ * counts as a plain one.
+ */
 const nameWords = (name: string): string[] =>
   name
+    .normalize('NFC')
     .toLowerCase()
-    .split(/[\s,.()]+/)
+    .replace(/[\u2018\u2019]/g, "'")
+    .split(/[\s,.()\-\u2010-\u2015]+/)
     .filter(Boolean);
+
+/**
+ * Upstream name parameters for a PI search. piLastName is a prefix match
+ * ("Roos" also finds every Roosevelt), and piFirstName is fuzzy. pdPIName
+ * matches whole words of the PI's name, so "First Last" finds that person;
+ * for a surname alone, pdPIName plus piLastName keeps whole-word matches that
+ * are also surnames.
+ */
+export function piNameParams(firstName: string | undefined, lastName: string): NSFSearchParams {
+  return firstName
+    ? { pdPIName: `${firstName} ${lastName}` }
+    : { pdPIName: lastName, piLastName: lastName };
+}
 
 /**
  * True when the award names the person as PI or Co-PI (current or former).
@@ -77,7 +96,7 @@ export const searchByPITool: ToolDefinition<typeof SearchByPISchema, typeof Sear
 
     if (!input.includeCoPIs) {
       const result = await nsfApiClient.searchAwards(
-        { ...filters, piFirstName: firstName, piLastName: lastName, offset, rpp: limit },
+        { ...filters, ...piNameParams(firstName, lastName), offset, rpp: limit },
         { signal }
       );
       return buildSearchOutput({
@@ -92,10 +111,7 @@ export const searchByPITool: ToolDefinition<typeof SearchByPISchema, typeof Sear
     // PI and Co-PI results come from two searches, so the API's offset can't
     // page the union: fetch both in full (cached briefly), merge, page here.
     const [piAwards, coPIAwards] = await Promise.all([
-      nsfApiClient.searchAllPages(
-        { ...filters, piFirstName: firstName, piLastName: lastName },
-        { signal }
-      ),
+      nsfApiClient.searchAllPages({ ...filters, ...piNameParams(firstName, lastName) }, { signal }),
       nsfApiClient.searchAllPages(
         { ...filters, coPDPI: firstName ? `${firstName} ${lastName}` : lastName },
         { signal }

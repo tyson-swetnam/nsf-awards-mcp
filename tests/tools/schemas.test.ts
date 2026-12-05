@@ -309,6 +309,33 @@ describe('input schemas', () => {
     });
   });
 
+  describe('keyword syntax the API mishandles', () => {
+    it.each([
+      ['wildfire'],
+      ['"wildfire smoke"'],
+      ['"wildfire smoke" AND health'],
+      ['CAREER AND "machine learning"'],
+      ['(wildfire OR drought) AND smoke']
+    ])('accepts %s', (keyword) => {
+      expect(SearchNSFAwardsSchema.safeParse({ keyword }).success).toBe(true);
+    });
+
+    it.each([
+      ['"wildfire smoke', 'unmatched double quote'],
+      ['wildfire smoke"', 'unmatched double quote'],
+      ['(wildfire', 'unmatched parenthesis'],
+      ['wildfire)', 'unmatched parenthesis'],
+      [')wildfire(', 'unmatched parenthesis'],
+      ['"wildfire smoke" "air quality"', 'only one quoted phrase'],
+      ['"wildfire smoke" AND "air quality"', 'only one quoted phrase']
+    ])('rejects %s', (keyword, message) => {
+      const issues = issuesOf(SearchNSFAwardsSchema, { keyword });
+      expect(issues).toHaveLength(1);
+      expect(issues[0].path).toEqual(['keyword']);
+      expect(issues[0].message).toContain(message);
+    });
+  });
+
   it('rejects an unknown status and detail', () => {
     expect(issuesOf(SearchNSFAwardsSchema, { status: 'pending' })[0].path).toEqual(['status']);
     expect(issuesOf(SearchNSFAwardsSchema, { detail: 'brief' })[0].path).toEqual(['detail']);

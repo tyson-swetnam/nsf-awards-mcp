@@ -159,7 +159,14 @@ describe('search_by_institution', () => {
     const full = await searchByInstitutionTool.handler(
       SearchByInstitutionSchema.parse({ institutionName: 'University of Arizona', detail: 'full' })
     );
-    expect(full.awards[0]).toEqual(arizonaAwards()[0]);
+    // Full records leave out the outcomes report and publications
+    const { projectOutComesReport, jrnl, publicationResearch, publicationConference, ...rest } =
+      arizonaAwards()[0];
+    expect(projectOutComesReport).toBeDefined();
+    expect(jrnl).toBeDefined();
+    expect(publicationResearch).toBeDefined();
+    expect(publicationConference).toBeUndefined();
+    expect(full.awards[0]).toEqual(rest);
 
     const projected = await searchByInstitutionTool.handler(
       SearchByInstitutionSchema.parse({
