@@ -82,9 +82,9 @@ describe('htmlToText', () => {
     expect(htmlToText('&lt;p&gt;literal&lt;/p&gt;')).toBe('<p>literal</p>');
   });
 
-  // TODO(src bug): String.fromCodePoint throws RangeError for code points
-  // above 0x10FFFF, so one malformed entity crashes the whole conversion
-  // (and getProjectOutcomes with it). Number.isFinite does not guard this.
+  // Regression: String.fromCodePoint throws RangeError above 0x10FFFF, so one
+  // malformed entity once crashed the whole conversion (and
+  // getProjectOutcomes with it).
   it('leaves out-of-range numeric entities alone instead of throwing', () => {
     expect(htmlToText('a &#99999999; b &#x110000; c')).toBe('a &#99999999; b &#x110000; c');
   });

@@ -12,6 +12,13 @@ Group=nsf-mcp
 WorkingDirectory=/opt/nsf-awards-mcp
 Environment=NODE_ENV=production
 Environment=LOG_LEVEL=info
+# Serve Streamable HTTP on 127.0.0.1:3000 (/mcp and /health) for the nginx
+# proxy in deployment/nginx. In the default stdio mode a service has no
+# client and exits as soon as stdin closes.
+Environment=MCP_TRANSPORT=http
+Environment=PORT=3000
+# nginx forwards the public Host header; allow it, or requests get 403
+#Environment=MCP_ALLOWED_HOSTS=nsf-awards-mcp.example.com
 Environment=PATH=/usr/bin:/usr/local/bin
 ExecStart=/usr/bin/node build/index.js
 ExecReload=/bin/kill -HUP $MAINPID

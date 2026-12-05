@@ -27,7 +27,8 @@ const nsfDate = (description: string) =>
 const amount = (description: string) =>
   z.number().nonnegative().optional().describe(`${description} in US dollars`);
 
-// The API serves at most 25 records per page and nothing past record 10000
+// Tool pages hold at most 25 records (to keep results small); the API serves
+// nothing past record 10000
 const pagination = {
   offset: z
     .number()

@@ -122,6 +122,9 @@ describe('Date Utilities', () => {
       expect(normalizeToNSFDate('2024-01-15T08:00:00+09:00')).toBe('01/14/2024');
       // 20:00 in Denver on Jan 15 is 03:00 UTC on Jan 16
       expect(normalizeToNSFDate('2024-01-15T20:00:00-07:00')).toBe('01/16/2024');
+      // The same instant with a space instead of "T"
+      expect(normalizeToNSFDate('2024-01-15 20:00:00-07:00')).toBe('01/16/2024');
+      expect(normalizeToNSFDate('2024-01-15 23:30Z')).toBe('01/15/2024');
       expect(normalizeToNSFDate('2024-01-15T12:00:00+0530')).toBe('01/15/2024');
     });
 
@@ -164,10 +167,9 @@ describe('Date Utilities', () => {
       expect(normalizeToNSFDate(NaN)).toBeUndefined();
     });
 
-    // TODO(src bug): mm/dd/yyyy-shaped strings that fail isValidNSFDateFormat
-    // fall through to new Date(), which V8 rolls over: "02/30/2020" becomes
-    // "03/01/2020". The schemas accept such input, so a typo silently shifts
-    // a search filter by a day or more.
+    // Regression: impossible mm/dd/yyyy dates once fell through to new Date(),
+    // which V8 rolls over ("02/30/2020" became "03/01/2020"), so a typo
+    // silently shifted a search filter.
     it('returns undefined for impossible mm/dd/yyyy dates instead of rolling over', () => {
       expect(normalizeToNSFDate('02/30/2020')).toBeUndefined();
     });
