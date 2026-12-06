@@ -62,7 +62,7 @@ jest.config.cjs
 *.spec.js
 
 # Linting and formatting
-.eslintrc*
+eslint.config.js
 .prettierrc*
 .editorconfig
 

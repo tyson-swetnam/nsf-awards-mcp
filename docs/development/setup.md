@@ -3,7 +3,7 @@ type: Guide
 title: Development setup
 description: "Set up a development checkout of nsf-awards-mcp: prerequisites, npm scripts, project layout, code style and the contribution workflow."
 tags: [development, setup, npm, contributing]
-generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-05T23:19:26Z" }
+generated: { by: "claude-code/claude-opus-5-5", at: "2026-12-06T13:55:53Z" }
 sources:
   - id: development-guide
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/DEVELOPMENT.md
@@ -21,8 +21,8 @@ sources:
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/tsconfig.test.json
     title: TypeScript configuration for src/ and tests/
   - id: eslint-config
-    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/.eslintrc.json
-    title: ESLint configuration
+    resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/eslint.config.js
+    title: ESLint flat configuration
   - id: prettier-config
     resource: https://github.com/tyson-swetnam/nsf-awards-mcp/blob/main/.prettierrc
     title: Prettier configuration
@@ -196,9 +196,9 @@ source maps into `build/`, with `rootDir: ./src`.[^tsconfig] `tsconfig.test.json
 type-checking `src/` and `tests/` together, with `module: preserve`, `moduleResolution: bundler`,
 `noEmit: true` and the `jest` and `node` types.[^tsconfig-test]
 
-**ESLint.** `.eslintrc.json` uses `@typescript-eslint/parser` with both tsconfig files and extends
-`eslint:recommended`, `plugin:@typescript-eslint/recommended` and
-`plugin:@typescript-eslint/recommended-requiring-type-checking`.[^eslint-config] Notable rules:
+**ESLint.** ESLint 10 reads the flat config `eslint.config.js`. It applies `@eslint/js` recommended and
+`typescript-eslint`'s `recommendedTypeChecked` rules, with type information from both tsconfig
+files.[^eslint-config] Notable rules:
 
 | Rule | Setting |
 | --- | --- |
@@ -211,7 +211,7 @@ type-checking `src/` and `tests/` together, with `module: preserve`, `moduleReso
 | `eqeqeq` | error, always |
 | `curly` | error, all |
 
-ESLint ignores `build/`, `node_modules/`, `coverage/` and `*.config.js`.[^eslint-config]
+ESLint ignores `build/`, `node_modules/`, `coverage/`, `*.config.js` and `*.config.cjs`.[^eslint-config]
 
 **Prettier.** `.prettierrc` sets semicolons on, single quotes, no trailing commas, a print width of
 100, 2-space indentation without tabs, `arrowParens: always` and LF line endings.[^prettier-config]
@@ -286,7 +286,7 @@ user, see [Troubleshooting](../guides/troubleshooting.md).
 [^package-json]: package.json scripts, dependencies and engines
 [^tsconfig]: TypeScript configuration for src/
 [^tsconfig-test]: TypeScript configuration for src/ and tests/
-[^eslint-config]: ESLint configuration
+[^eslint-config]: ESLint flat configuration
 [^prettier-config]: Prettier configuration
 [^mcp-json]: Project-scoped MCP server registration for Claude Code
 [^ci-workflow]: CI/CD pipeline workflow

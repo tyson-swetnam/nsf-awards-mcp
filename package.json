@@ -37,21 +37,25 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@modelcontextprotocol/client": "^2.4.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^20.10.0",
     "@types/xml2js": "^0.4.14",
-    "@typescript-eslint/eslint-plugin": "^8.71.1",
-    "@typescript-eslint/parser": "^8.71.1",
     "axios-mock-adapter": "^2.1.0",
-    "eslint": "^8.54.0",
+    "eslint": "^10.16.0",
     "jest": "^30.5.2",
     "prettier": "^3.1.0",
     "ts-jest": "^29.4.14",
     "tsx": "^4.6.0",
-    "typescript": "^5.3.2"
+    "typescript": "^5.3.2",
+    "typescript-eslint": "^8.74.0"
   },
   "engines": {
     "node": ">=20"
+  },
+  "overrides": {
+    "glob": "^14.0.7",
+    "minimatch": "^11.0.10"
   }
 }

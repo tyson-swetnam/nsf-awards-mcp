@@ -165,7 +165,7 @@ npm run build
 
 It then builds the Docker image and smoke-tests it over stdio (an `initialize` handshake) and over HTTP (`/health` plus an `initialize` POST to `/mcp`). Run the same commands locally before pushing; `npm run format` fixes formatting.
 
-Style: TypeScript strict mode, no `any`, Prettier settings in `.prettierrc` (single quotes, no trailing commas, 100 columns), ESLint config in `.eslintrc.json`. Comments explain why, not what.
+Style: TypeScript strict mode, no `any`, Prettier settings in `.prettierrc` (single quotes, no trailing commas, 100 columns), ESLint 10 flat config in `eslint.config.js`. Comments explain why, not what.
 
 ## Adding or changing a tool
 
